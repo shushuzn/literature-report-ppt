@@ -174,20 +174,35 @@ def _stack_cards(deck: Deck, page: dict, cards, x, w, top=None,
 def cover(deck: Deck, page: dict, base: str):
     """封面：眉标、主题、英文副题、分隔线、汇报人与导师。
 
-    整块按内容总高反推起点并垂直居中。此前把标题起点写死在 y=2.25，
-    一旦加了眉标或增减信息行，整块就会偏上或偏下——内容一变就得重调数字。
+    整块按内容总高反推起点并垂直居中。封面若给了 `art`（配图路径），
+    右侧铺一张满高主视觉、左侧左对齐排文字，是学术期刊式的分栏封面；
+    不给 `art` 时保持整版居中排布。
 
     起止 x 与宽度按画布比例取（原来的 0.8 / 1.6 英寸是 16:9 下算出来的，
     换 4:3 会偏），故写成 `slide_w × 0.06` 与 `slide_w × 0.88`。
     """
     st = deck.style
     deck.new_slide()
+    art = page.get("art")
     x, w = st.slide_w * 0.06, st.slide_w * 0.88
-    TITLE_H = 0.80
-    KICKER_H = 0.34
-    GAP_KICKER = 0.26        # 眉标与主标题之间
-    GAP_TITLE_EN = 0.22      # 主标题与英文标题之间
+    if art:
+        art_w = st.slide_w * 0.38
+        art_x = st.slide_w - art_w
+        deck.image_cover(f"{base}/{art}", art_x, 0, art_w, st.slide_h)
+        x = st.margin_x + 0.54
+        w = art_x - x - 0.52
+        align = PP_ALIGN.LEFT
+    else:
+        align = PP_ALIGN.CENTER
+
+    TITLE_LH = st.cover_title_pt * 1.18 / 72.0
+    title_n = est_lines(page["title_cn"], st.cover_title_pt, w, st.line_safety) or 1
+    TITLE_H = max(0.80, title_n * TITLE_LH + 0.08)
+    KICKER_H = st.lh_cover + 0.08
+    GAP_KICKER = 0.24        # 眉标与主标题之间
+    GAP_TITLE_EN = 0.20      # 主标题与英文标题之间
     GAP_RULE = 0.26          # 分隔线上下留白（必须相等）
+    RULE_H = 0.034           # 主色短线粗细（< 6px 才被审计认作分隔线）
 
     kicker = (page.get("kicker") or "").strip()
     en_lines = [t for t in _as_lines(page.get("title_en")) if t]
@@ -197,7 +212,7 @@ def cover(deck: Deck, page: dict, base: str):
     if page.get("advisor"):
         lead.append(f"指导老师：{page['advisor']}")
     # roles：并列的署名组，如 [[PPT 制作, PPT 审核], [资料收集, 资料审核]]。
-    # 每行内部首列右对齐、其余列左对齐，整行以页面中线居中；只有一项的行
+    # 每行内部首列右对齐、其余列左对齐，整行以文字区中线居中；只有一项的行
     # 直接居中，不会因为落在「左列」而偏到一边。长署名按估算行数加高，
     # 不靠固定行高硬塞。
     roles = [[str(c).strip() for c in row if str(c).strip()]
@@ -221,61 +236,64 @@ def cover(deck: Deck, page: dict, base: str):
         total += KICKER_H + GAP_KICKER
     if en_lines:
         total += GAP_TITLE_EN + len(en_lines) * st.lh_cover
-    total += GAP_RULE + 0.014 + GAP_RULE
+    total += GAP_RULE + RULE_H + GAP_RULE
     info_heights = ([st.lh_cover] * len(lead) + role_heights
                     + [st.lh_cover] * len(tail))
     if info_heights:
         total += sum(info_heights) + 0.10 * (len(info_heights) - 1)
 
     # 版面的视觉重心略高于几何中线，故上移 0.08in
-    y = (st.slide_h - total) / 2 - 0.08
+    y = max(0.45, (st.slide_h - total) / 2 - 0.08)
 
     if kicker:
-        tb = deck.text(x, y, w, KICKER_H, [(kicker, st.body_pt, False, st.ink_2)],
-                       align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
-        # 字距 4pt：眉标靠疏排与小字号拉开层级，不靠再小的字号
-        tb.text_frame.paragraphs[0].runs[0]._r.get_or_add_rPr().set('spc', '400')
+        tb = deck.text(x, y, w, KICKER_H, [(kicker, st.body_pt, True, st.accent_ink)],
+                       align=align, anchor=MSO_ANCHOR.MIDDLE)
+        # 字距 3pt：眉标靠疏排与主色拉开层级，不靠再小的字号
+        tb.text_frame.paragraphs[0].runs[0]._r.get_or_add_rPr().set('spc', '300')
         y += KICKER_H + GAP_KICKER
 
     deck.text(x, y, w, TITLE_H,
               [(page["title_cn"], st.cover_title_pt, True, st.ink)],
-              align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+              align=align, anchor=MSO_ANCHOR.MIDDLE)
     y += TITLE_H
 
     if en_lines:
         y += GAP_TITLE_EN
         deck.text(x, y, w, len(en_lines) * st.lh_cover,
                   [(t, st.cover_pt, False, st.ink_2) for t in en_lines],
-                  align=PP_ALIGN.CENTER, spacing=1.0)
+                  align=align, spacing=1.0)
         y += len(en_lines) * st.lh_cover
 
     y += GAP_RULE
-    deck.rect(st.slide_w / 2 - 1.72, y, 3.43, 0.014, fill=st.rule)
-    y += 0.014 + GAP_RULE
+    rule_w = 1.60 if align == PP_ALIGN.CENTER else 0.92
+    rule_x = (x + w / 2 - rule_w / 2) if align == PP_ALIGN.CENTER else x
+    deck.rect(rule_x, y, rule_w, RULE_H, fill=st.accent_color, radius=RULE_H / 2)
+    y += RULE_H + GAP_RULE
 
     for t in lead:
         deck.text(x, y, w, st.lh_cover, [(t, st.cover_pt, False, st.ink)],
-                  align=PP_ALIGN.CENTER)
+                  align=align)
         y += LINE_INFO
 
+    center_x = x + w / 2
     for row, rh in zip(roles, role_heights):
         if len(row) == 1:
-            deck.text(st.slide_w / 2 - col_w / 2, y, col_w, rh,
+            deck.text(center_x - col_w / 2, y, col_w, rh,
                       [(row[0], st.cover_pt, False, st.ink)],
                       align=PP_ALIGN.CENTER)
         else:
             row_w = col_w * len(row) + GUTTER * (len(row) - 1)
-            left = st.slide_w / 2 - row_w / 2
+            left = center_x - row_w / 2
             for j, cell in enumerate(row):
                 cx = left + j * (col_w + GUTTER)
-                align = PP_ALIGN.RIGHT if j == 0 else PP_ALIGN.LEFT
+                cell_align = PP_ALIGN.RIGHT if j == 0 else PP_ALIGN.LEFT
                 deck.text(cx, y, col_w, rh,
-                          [(cell, st.cover_pt, False, st.ink)], align=align)
+                          [(cell, st.cover_pt, False, st.ink)], align=cell_align)
         y += rh + 0.10
 
     for t in tail:
         deck.text(x, y, w, st.lh_cover, [(t, st.cover_pt, False, st.ink)],
-                  align=PP_ALIGN.CENTER)
+                  align=align)
         y += LINE_INFO
 
 
@@ -283,7 +301,7 @@ def cover(deck: Deck, page: dict, base: str):
 # section —— 章节过渡页
 # ------------------------------------------------------------
 def section(deck: Deck, page: dict, base: str):
-    """序号在左、标题与导语在右，一条竖线分隔。
+    """序号在左、标题与导语在右，一条主色竖线分隔，右侧一组主色阶装饰条。
 
     过渡页不画页眉：它是呼吸，不是内容页。
 
@@ -297,25 +315,41 @@ def section(deck: Deck, page: dict, base: str):
     GAP_V = 0.34
 
     no = str(page.get("index") or page.get("no") or "").strip()
-    BLOCK_TOP = 3.02          # 数字块与标题块共用同一顶端，垂直重心落在页面中线
+    title = page["title"]
+    lead = [t for t in _as_lines(page.get("lead")) if t]
+    TITLE_H = 0.72
+    lead_h = len(lead) * st.lh
+    # 右侧给装饰条留出 3.35in，文字不压到装饰上
+    tx = x0 + NO_W + 0.30
+    tw = max(3.2, st.slide_w - st.margin_x - tx - 3.35)
+    block_h = max(1.30, 0.07 + TITLE_H + (GAP_V + lead_h if lead else 0.0))
+    top = (st.slide_h - block_h) / 2 - 0.05
+
     if no:
-        deck.text(x0, BLOCK_TOP, NO_W, 1.30,
-                  [(no, st.section_no_pt, True, st.ink_2)],
+        deck.text(x0, top, NO_W, 1.30,
+                  [(no, st.section_no_pt, True, st.accent_ink)],
                   align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.MIDDLE)
 
-    tx = x0 + NO_W + 0.30
-    tw = st.slide_w - st.margin_x - tx
-    deck.rect(x0 + NO_W, BLOCK_TOP + 0.07, 0.016, 1.16, fill=st.rule)
+    deck.rect(x0 + NO_W, top + 0.08, 0.03, max(0.9, block_h - 0.16),
+              fill=st.accent_color, radius=0.015)
 
-    title = page["title"]
-    deck.text(tx, BLOCK_TOP + 0.07, tw, 0.72,
+    deck.text(tx, top + 0.07, tw, TITLE_H,
               [(title, st.section_title_pt, True, st.ink)],
               anchor=MSO_ANCHOR.MIDDLE)
-    lead = [t for t in _as_lines(page.get("lead")) if t]
     if lead:
-        h = len(lead) * st.lh
-        deck.text(tx, BLOCK_TOP + 0.07 + 0.72 + GAP_V, tw, h,
+        deck.text(tx, top + 0.07 + TITLE_H + GAP_V, tw, lead_h,
                   [(t, st.body_pt, False, st.ink_2) for t in lead], spacing=1.0)
+
+    # 右侧装饰：一列长短不一的圆角细条，颜色由主色派生（wash → line → 主色）。
+    # 高度 0.085in，属于「other」装饰，不参与面板/文字的重叠与居中判定。
+    widths = [2.55, 1.72, 2.24, 1.28, 2.55, 1.96, 0.98]
+    fills = [st.accent_wash, st.accent_soft, st.accent_wash, st.accent_line,
+             st.accent_soft, st.accent_wash, st.accent_color]
+    bar_h, bar_gap = 0.085, 0.30
+    right = st.slide_w - st.margin_x
+    for i, (bw, fc) in enumerate(zip(widths, fills)):
+        deck.rect(right - bw, top + 0.12 + i * bar_gap, bw, bar_h,
+                  fill=fc, radius=bar_h / 2)
 
 
 # ------------------------------------------------------------
@@ -344,15 +378,19 @@ def _label_column(fields, inner, style):
     return col_pt, pads
 
 
-def _field_paras(f, pad=1):
-    """字段渲染为一个或多个段落；标签与首行值同行、加粗区分。
+def _field_paras(f, pad=1, st=None):
+    """字段渲染为一个或多个段落；标签与首行值同行、加粗并用主色区分。
 
     `pad` 是标签后补的全角空格数（含原本的一个分隔空格），由
     `_label_column` 统一给出，用来把值推到同一条竖线上。
     """
+    if st is None:
+        from .style import Style
+        st = Style()
     vals = _as_lines(f["value"])
-    paras = [[(f["label"] + "　" * max(1, pad), True), (vals[0], False)]]
-    paras += [[(v, False)] for v in vals[1:]]
+    paras = [[(f["label"] + "　" * max(1, pad), True, st.accent_ink),
+              (vals[0], False, st.ink_2)]]
+    paras += [[(v, False, st.ink_2)] for v in vals[1:]]
     return paras
 
 
@@ -390,13 +428,34 @@ def fields_image(deck: Deck, page: dict, base: str):
     heights = [_field_h(f, inner, st, pad=p, hang=hang)
                for f, p in zip(fields, pads)]
     avail = st.content_bottom - st.body_top
+    n_fields = len(fields)
     gap_pt = st.field_gap
-    if len(fields) > 1 and sum(heights) < avail:
-        gap_pt = (avail - sum(heights)) / (len(fields) - 1) * 72.0
-        gap_pt = max(st.field_gap, min(st.field_gap_max, gap_pt))
+    fill_mode = False
+    if n_fields > 1 and sum(heights) < avail:
+        # 左栏的图连图注占满正文区高度；右栏字段若只居中一小块，两栏底端
+        # 会差出一大截。优先把余量摊进字段间隔，铺满到同一条底线；
+        # 间隔超过上限才封顶并退回垂直居中。
+        gap_pt = (avail - sum(heights)) / (n_fields - 1) * 72.0
+        if gap_pt <= st.field_gap_max:
+            gap_pt = max(st.field_gap, gap_pt)
+            fill_mode = True
+        else:
+            gap_pt = st.field_gap_max
+    anchor = MSO_ANCHOR.TOP if fill_mode else MSO_ANCHOR.MIDDLE
     tb = deck.groups_text(rx + st.pad_x, st.body_top, inner, avail,
-                          [_field_paras(f, p) for f, p in zip(fields, pads)],
-                          gap_pt=gap_pt, anchor=MSO_ANCHOR.MIDDLE)
+                          [_field_paras(f, p, st) for f, p in zip(fields, pads)],
+                          gap_pt=gap_pt, anchor=anchor)
+
+    # 铺满模式下，字段之间画一条主色浅细线，把「间隔大」变成「台账分行」
+    if fill_mode and st.field_rules:
+        cursor = st.body_top
+        gap_in = gap_pt / 72.0
+        for i, h in enumerate(heights):
+            cursor += h
+            if i < n_fields - 1:
+                ly = cursor + gap_in / 2 - 0.006
+                deck.rect(rx + st.pad_x, ly, inner, 0.012, fill=st.accent_line)
+            cursor += gap_in
 
     # 悬挂缩进：值折行时次行要退到标签右侧，与值的左端对齐，否则次行会
     # 顶到标签下面，标签与值的从属关系就断了。
@@ -557,15 +616,15 @@ def compare(deck: Deck, page: dict, base: str):
         paras, heights = [], []
         for p in col.get("points") or []:
             if isinstance(p, str):
-                runs = [("· ", False), (p, False)]
+                runs = [("· ", False, st.accent_color), (p, False, st.ink)]
             else:
-                runs = [("· ", False)]
+                runs = [("· ", False, st.accent_color)]
                 if p.get("name"):
-                    runs.append((p["name"] + "　", True))
-                runs.append((p.get("desc") or p.get("body") or "", False))
+                    runs.append((p["name"] + "　", True, st.accent_ink))
+                runs.append((p.get("desc") or p.get("body") or "", False, st.ink_2))
             paras.append(runs)
             heights.append(
-                est_lines("".join(t for t, _ in runs), st.body_pt, inner,
+                est_lines("".join(r[0] for r in runs), st.body_pt, inner,
                           st.line_safety) * st.lh)
         head_h = (TAG_H if col.get("tag") else 0.0) + LABEL_H + GAP_LABEL
         body_h = sum(heights) + item_gap / 72.0 * max(0, len(heights) - 1)
@@ -575,15 +634,15 @@ def compare(deck: Deck, page: dict, base: str):
     y0 = st.body_top + max(0.0, (avail - block_h) / 2)
 
     # 竖线只画到内容底部：整条贯穿到底会把「没写完」的空档标出来
-    deck.rect(st.margin_x + cw + GAP / 2 - 0.008, y0 + 0.06,
-              0.016, max(0.6, block_h - 0.12), fill=st.rule)
+    deck.rect(st.margin_x + cw + GAP / 2 - 0.009, y0 + 0.06,
+              0.018, max(0.6, block_h - 0.12), fill=st.accent_line, radius=0.009)
 
     for i, (col, paras, heights, h, body_h) in enumerate(blocks):
         x = st.margin_x + (0 if i == 0 else cw + GAP) + PAD
         y = y0
         if col.get("tag"):
             deck.text(x, y, inner, TAG_H,
-                      [(col["tag"], st.body_pt, False, st.ink_2)])
+                      [(col["tag"], st.body_pt, True, st.accent_ink)])
             y += TAG_H
         deck.text(x, y, inner, LABEL_H, [(col["label"], st.compare_label_pt, True, st.ink)],
                   anchor=MSO_ANCHOR.TOP)
@@ -602,6 +661,17 @@ def compare(deck: Deck, page: dict, base: str):
 # ------------------------------------------------------------
 # bullets —— 要点列表；item 可为字符串或 {name, desc}
 # ------------------------------------------------------------
+def bullets_hang(items, prefix, st, inner=None, page=None):
+    """要点页「名称列」宽度（英寸）。生成高度、预检与孤行判断共用这一处。"""
+    inner = st.inner_w if inner is None else inner
+    names = [it.get("name") for it in items if isinstance(it, dict) and it.get("name")]
+    align = page.get("align_desc", st.bullets_align) if page else st.bullets_align
+    if not names or not align:
+        return 0.0
+    hang = max(text_width(prefix + n + "　", st.body_pt) for n in names) / 72.0
+    return min(hang, inner * st.bullets_hang_max)
+
+
 def bullets(deck: Deck, page: dict, base: str):
     """整页一个文本框：导语一段，要点各自一段，用段前距拉开层级。
 
@@ -622,7 +692,9 @@ def bullets(deck: Deck, page: dict, base: str):
     lead_pt = float(page.get("lead_pt", st.bullets_lead_pt))
     prefix = page.get("marker", "· ")
     gap = float(page.get("gap_pt", 16.0)) / 72.0
-    item_gap = float(page.get("item_gap_pt", 0.0)) / 72.0
+    # 默认条目间距 12pt（文案与文档历来这么写，之前代码却留了 0.0，
+    # 渲染出来四条挤成一块；这里补上，单页仍可用 item_gap_pt 覆盖）
+    item_gap = float(page.get("item_gap_pt", 12.0)) / 72.0
 
     runs_list, heights = [], []
     items = page.get("items") or []
@@ -630,24 +702,20 @@ def bullets(deck: Deck, page: dict, base: str):
     # 名称列：四个要点的名称字数不一，说明若紧贴名称起排，换行后次行退回
     # 左边距，四行读起来像一坨。取最宽的名称作为公共列宽，说明从同一列起
     # 排，续行也停在该列——和 fields_image 的标签列是同一个道理。
-    names = [it.get("name") for it in items if isinstance(it, dict) and it.get("name")]
-    hang = 0.0
-    if names and page.get("align_desc", st.bullets_align):
-        hang = max(text_width(prefix + n + "　", st.body_pt) for n in names) / 72.0
-        hang = min(hang, inner * st.bullets_hang_max)
+    hang = bullets_hang(items, prefix, st, inner, page)
     text_w = inner - hang
 
     for it in items:
         if isinstance(it, str):
-            runs = [(prefix, False), (it, False)]
+            runs = [(prefix, False, st.accent_color), (it, False, st.ink)]
         else:
-            runs = [(prefix, False)]
+            runs = [(prefix, False, st.accent_color)]
             if it.get("name"):
-                runs.append((it["name"] + "　", True))
-            runs.append((it.get("desc") or it.get("body") or "", False))
+                runs.append((it["name"] + "　", True, st.accent_ink))
+            runs.append((it.get("desc") or it.get("body") or "", False, st.ink_2))
         runs_list.append(runs)
         heights.append(
-            est_lines("".join(t for t, _ in runs), st.body_pt, text_w,
+            est_lines("".join(r[0] for r in runs), st.body_pt, text_w,
                       st.line_safety) * st.lh)
 
     lead_h = len(lead) * lead_pt * 1.24 / 72.0
@@ -696,6 +764,36 @@ def center_block(ys, heights, top, bottom):
 # ------------------------------------------------------------
 # timeline —— 时间轴：若干条并行轨，每轨一串年代节点
 # ------------------------------------------------------------
+def timeline_metrics(page: dict, st):
+    """时间轴的横向几何：(tracks, n, lab_w, x0, cw, inner)。
+
+    轨名列宽不再写死 1.30in：按最长轨名的实测宽度加留白取，下限
+    `style.tl_label_w`，上限版心宽的 24%（避免长轨名把节点列挤没）。
+    flow.page_texts 也调这里，预检与生成用同一组列宽。
+    """
+    tracks = page.get("tracks") or []
+    n = max(len(t.get("nodes") or []) for t in tracks) or 1
+    names = [str(t.get("name")).strip() for t in tracks if t.get("name")]
+    if names:
+        need = max(text_width(nm, st.body_pt) for nm in names) / 72.0 * 1.04 + 0.26
+        lab_w = min(max(st.tl_label_w, need),
+                    (st.slide_w - 2 * st.margin_x) * 0.24)
+    else:
+        lab_w = 0.0
+    x0 = st.margin_x + lab_w
+    cw = (st.slide_w - st.margin_x - x0) / n
+    inner = cw - 0.20          # 节点文字两侧各留 0.10in，避免贴着相邻列
+    return tracks, n, lab_w, x0, cw, inner
+
+
+def _node(deck: Deck, cx: float, cy: float, d: float):
+    """时间轴/阶段带的节点：主色实心圆 + 纸白圆心，像钉在线上的一枚环。"""
+    st = deck.style
+    deck.oval(cx - d / 2, cy - d / 2, d, d, fill=st.accent_color)
+    inner_d = d * 0.40
+    deck.oval(cx - inner_d / 2, cy - inner_d / 2, inner_d, inner_d, fill=st.paper)
+
+
 def timeline(deck: Deck, page: dict, base: str):
     """时间轴：几条线并排往下铺，每条线上一串年代节点。
 
@@ -714,12 +812,7 @@ def timeline(deck: Deck, page: dict, base: str):
     deck.new_slide()
     deck.header(page["title"])
 
-    tracks = page["tracks"]
-    n = max(len(t.get("nodes") or []) for t in tracks) or 1
-    lab_w = st.tl_label_w if any(t.get("name") for t in tracks) else 0.0
-    x0 = st.margin_x + lab_w
-    cw = (st.slide_w - st.margin_x - x0) / n
-    inner = cw - 0.20          # 节点文字两侧各留 0.10in，避免贴着相邻列
+    tracks, n, lab_w, x0, cw, inner = timeline_metrics(page, st)
 
     # 每条轨的高度取决于该轨最长的那个节点：年代一行，事件名与说明各若干行
     heights = []
@@ -742,20 +835,21 @@ def timeline(deck: Deck, page: dict, base: str):
     # distribute 从上往下排，间隙封顶后余量全落在页底：两条轨的页面会变成
     # 上半页密、下半页空。剩余空间对半分给上下，整块落到视觉中线。
     ys = center_block(ys, heights, st.body_top, st.body_bottom)
+    node_d = max(st.tl_tick * 2.4, 0.19)
 
     for tr, y, h in zip(tracks, ys, heights):
         if lab_w:
-            deck.text(st.margin_x, y - 0.10, lab_w - 0.14, 0.42,
-                      [(tr["name"], st.body_pt, True, st.ink_2)],
+            deck.text(st.margin_x, y - 0.10, lab_w - 0.20, 0.42,
+                      [(tr["name"], st.body_pt, True, st.accent_ink)],
                       align=PP_ALIGN.RIGHT, anchor=MSO_ANCHOR.MIDDLE)
-        # 轴线压在节点方块的中线上，方块才像是「钉」在轴上
-        deck.rect(x0, y - st.tl_rail_w / 2, st.slide_w - st.margin_x - x0,
-                  st.tl_rail_w, fill=st.rule)
+        # 轴线压在节点圆心的中线上
+        deck.rect(x0 - 0.06, y - st.tl_rail_w / 2,
+                  st.slide_w - st.margin_x - x0 + 0.06,
+                  max(st.tl_rail_w, 0.022), fill=st.accent_line, radius=0.011)
         for i, nd in enumerate(tr.get("nodes") or []):
             cx = x0 + cw * (i + 0.5)
-            deck.rect(cx - st.tl_tick / 2, y - st.tl_tick / 2,
-                      st.tl_tick, st.tl_tick, fill=st.ink)
-            lines = [(nd.get("year") or "", st.body_pt, True, st.ink)]
+            _node(deck, cx, y, node_d)
+            lines = [(nd.get("year") or "", st.body_pt, True, st.accent_ink)]
             if nd.get("head"):
                 lines.append((nd["head"], st.body_pt, True, st.ink))
             if nd.get("desc"):
@@ -782,7 +876,13 @@ def stages(deck: Deck, page: dict, base: str):
     deck.header(page["title"])
 
     rows = page["stages"]
-    spine_x = st.margin_x + st.stage_year_w + st.stage_pad / 2
+    # 年代列宽按最长年代实测取，下限 stage_year_w。写死 1.62in 时
+    # 「1990–2010」这类长年代会一路顶到节点圆圈上。
+    max_year_w = max((text_width(str(r.get("year") or ""), st.stage_year_pt)
+                      for r in rows), default=0.0) / 72.0
+    year_w = min(max(st.stage_year_w, max_year_w * 1.08 + 0.36),
+                 st.slide_w * 0.28)
+    spine_x = st.margin_x + year_w + st.stage_pad / 2
     cx = spine_x + st.stage_pad / 2
     inner = st.slide_w - st.margin_x - cx
 
@@ -806,14 +906,16 @@ def stages(deck: Deck, page: dict, base: str):
     if len(rows) > 1:
         top = ys[0] + heights[0] / 2
         bottom = ys[-1] + heights[-1] / 2
-        deck.rect(spine_x, top, st.stage_spine_w, bottom - top, fill=st.rule)
+        deck.rect(spine_x - 0.011, top, 0.022, bottom - top,
+                  fill=st.accent_line, radius=0.011)
 
+    node_d = max(st.tl_tick * 2.4, 0.19)
     for r, y, h in zip(rows, ys, heights):
-        deck.rect(spine_x - st.tl_tick / 2 + st.stage_spine_w / 2,
-                  y + h / 2 - st.tl_tick / 2, st.tl_tick, st.tl_tick,
-                  fill=st.ink)
-        deck.text(st.margin_x, y, st.stage_year_w, h,
-                  [(r.get("year") or "", st.stage_year_pt, True, st.ink_2)],
+        _node(deck, spine_x, y + h / 2, node_d)
+        # 年代框右缘离节点再让出 0.18in：右对齐文字正好顶到框边，
+        # 不内收就会贴上节点圆环
+        deck.text(st.margin_x, y, year_w - 0.18, h,
+                  [(r.get("year") or "", st.stage_year_pt, True, st.accent_ink)],
                   align=PP_ALIGN.RIGHT, anchor=MSO_ANCHOR.MIDDLE)
         lines = []
         if r.get("name"):

@@ -19,6 +19,13 @@ from .style import Style
 from .metrics import est_lines
 
 
+def _drop_style(sp):
+    """去掉自选图形的主题样式引用（消除 LibreOffice/WPS 下的默认投影）。"""
+    el = sp._element.find(qn("p:style"))
+    if el is not None:
+        sp._element.remove(el)
+
+
 def script_chunks(text):
     """按「西文 / 中文」把一段文字切成若干块。
 
@@ -84,12 +91,25 @@ class Deck:
         return self.slide
 
     def header(self, title: str):
-        """页标题 + 一条细分隔线。不含副标题。"""
+        """页标题：主色竖条 + 标题 + 细分隔线（主色起笔）。
+
+        竖条与分隔线上的主色段都是细长装饰（高 < 0.35in），版式审计把它们
+        归为 other，不参与面板/文字的重叠与居中判定。
+        """
         st = self.style
-        self.text(st.margin_x, st.header_y, st.slide_w - 2 * st.margin_x, 0.52,
+        if st.header_bar:
+            self.rect(st.margin_x, st.header_y + 0.085, 0.085, 0.35,
+                      fill=st.accent_color, radius=0.045)
+            tx = st.margin_x + 0.25
+        else:
+            tx = st.margin_x
+        self.text(tx, st.header_y, st.slide_w - st.margin_x - tx, 0.52,
                   [(title, st.title_pt, True, st.ink)], anchor=MSO_ANCHOR.MIDDLE)
-        self.rect(st.margin_x, st.rule_y, st.slide_w - 2 * st.margin_x, 0.017,
+        self.rect(st.margin_x, st.rule_y, st.slide_w - 2 * st.margin_x, 0.012,
                   fill=st.rule)
+        if st.header_bar:
+            self.rect(st.margin_x, st.rule_y - 0.007, 0.92, 0.026,
+                      fill=st.accent_color, radius=0.013)
 
     def notes(self, text):
         """写入演讲者备注（讲稿）。
@@ -231,9 +251,10 @@ class Deck:
                     p.space_before = Pt(gap_pt)
                 elif pi > 0 and item_gap_pt:
                     p.space_before = Pt(item_gap_pt)
-                for t, bold in runs:
-                    self._add_runs(p, t, size, bold,
-                                   st.ink if bold else st.ink_2)
+                for run in runs:
+                    t, bold = run[0], run[1]
+                    color = run[2] if len(run) > 2 else (st.ink if bold else st.ink_2)
+                    self._add_runs(p, t, size, bold, color)
         return tb
 
     def card(self, x, y, w, height, head, body, pad_x=None, pad_v=None,
@@ -253,13 +274,14 @@ class Deck:
         pad_x = st.pad_x if pad_x is None else pad_x
         pad_v = st.pad_v if pad_v is None else pad_v
         gap_pt = st.card_gap_pt if gap_pt is None else gap_pt
-        fill = st.paper if fill is None else fill
-        line = st.edge if line is None else line
-        self.rect(x, y, w, height, fill=fill, line=line, lw=st.card_line_w)
+        fill = st.card_fill if fill is None else fill
+        line = st.card_border if line is None else line
+        self.rect(x, y, w, height, fill=fill, line=line, lw=st.card_line_w,
+                  radius=st.card_radius)
         groups = []
         if head:
-            groups.append([[(head, True)]])
-        groups.append([[(b, False)] for b in
+            groups.append([[(head, True, st.accent_ink)]])
+        groups.append([[(b, False, st.ink_2)] for b in
                        (body if isinstance(body, list) else [body])])
         self.groups_text(x + pad_x, y + pad_v, w - 2 * pad_x, height - 2 * pad_v,
                          groups, gap_pt=gap_pt,
@@ -277,9 +299,13 @@ class Deck:
         gap = gap_pt / 72.0 if head else 0.0
         return n * st.lh + gap + 2 * pad_v
 
-    def rect(self, x, y, w, h, fill=None, line=None, lw=1.0):
+    def rect(self, x, y, w, h, fill=None, line=None, lw=1.0, radius=0.0):
+        """矩形；radius > 0 时画圆角矩形（半径单位英寸，自动折成圆角比例）。"""
+        kind = MSO_SHAPE.ROUNDED_RECTANGLE if radius and radius > 0 else MSO_SHAPE.RECTANGLE
         sp = self.slide.shapes.add_shape(
-            MSO_SHAPE.RECTANGLE, Inches(x), Inches(y), Inches(w), Inches(h))
+            kind, Inches(x), Inches(y), Inches(w), Inches(h))
+        if radius and radius > 0:
+            sp.adjustments[0] = min(0.5, radius / max(1e-6, min(w, h)))
         if fill is None:
             sp.fill.background()
         else:
@@ -290,6 +316,27 @@ class Deck:
         else:
             sp.line.color.rgb, sp.line.width = line, Pt(lw)
         sp.shadow.inherit = False
+        # python-pptx 给自选图形默认带 <p:style>，其中 effectRef idx=2 是主题
+        # 投影；空的 effectLst 在 PowerPoint 有效，但 LibreOffice/WPS 仍会按
+        # style 渲染出一圈灰影，把干净的细线和圆角卡片弄脏。去掉 style 节点。
+        _drop_style(sp)
+        return sp
+
+    def oval(self, x, y, w, h, fill=None, line=None, lw=1.0):
+        """椭圆/圆点（节点、标记用）。"""
+        sp = self.slide.shapes.add_shape(
+            MSO_SHAPE.OVAL, Inches(x), Inches(y), Inches(w), Inches(h))
+        if fill is None:
+            sp.fill.background()
+        else:
+            sp.fill.solid()
+            sp.fill.fore_color.rgb = fill
+        if line is None:
+            sp.line.fill.background()
+        else:
+            sp.line.color.rgb, sp.line.width = line, Pt(lw)
+        sp.shadow.inherit = False
+        _drop_style(sp)
         return sp
 
     def panel(self, x, y, w, h, fill=None, line=None, lw=1.0):
@@ -314,6 +361,22 @@ class Deck:
         """在 (x, y) 处放置尺寸恰为 w x h 的图片（调用方保证比例正确）"""
         return self.slide.shapes.add_picture(
             path, Inches(x), Inches(y), Inches(w), Inches(h))
+
+    def image_cover(self, path, x, y, w, h):
+        """把图片按「铺满裁切」放进 w x h：不变形，多出的部分从两侧裁掉。"""
+        iw, ih = Image.open(path).size
+        pic = self.slide.shapes.add_picture(
+            path, Inches(x), Inches(y), Inches(w), Inches(h))
+        img_r, box_r = iw / ih, w / h
+        if img_r > box_r:                 # 图比框宽：裁左右
+            keep = box_r / img_r
+            crop = (1.0 - keep) / 2.0
+            pic.crop_left = pic.crop_right = crop
+        elif img_r < box_r:               # 图比框高：裁上下
+            keep = img_r / box_r
+            crop = (1.0 - keep) / 2.0
+            pic.crop_top = pic.crop_bottom = crop
+        return pic
 
     def image_framed(self, path, x, y, max_w, max_h, caption=None,
                      caption_h=None, pad=None, line=None):

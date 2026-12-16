@@ -108,20 +108,25 @@ def page_texts(base, page, st):
                 add(f"卡片 {(it.get('name') or '')[:10]}",
                     it.get("desc") or it.get("body"), w)
     elif t == "bullets":
-        add("导语", page.get("lead"), st.inner_w)
+        # 与 pages.bullets 同源：名称列（悬挂缩进）宽度由 bullets_hang 给出，
+        # 续行可用宽度是 inner_w - hang，而不是拍脑袋减 0.3。
+        from .pages import bullets_hang
+        inner = st.inner_w
+        prefix = page.get("marker", "· ")
+        hang = bullets_hang(page.get("items") or [], prefix, st, inner, page)
+        w = inner - hang
+        add("导语", page.get("lead"), inner)
         for it in page.get("items") or []:
             if isinstance(it, str):
-                add("要点", it, st.inner_w - 0.3)
+                add("要点", prefix + it, w)
             else:
-                add(f"要点 {(it.get('name') or '')[:10]}",
-                    it.get("desc") or it.get("body"), st.inner_w - 0.3)
+                tag = f"要点 {(it.get('name') or '')[:10]}"
+                add(tag, (it.get("name") + "　" if it.get("name") else "")
+                    + (it.get("desc") or it.get("body") or ""), w)
     elif t == "timeline":
-        # 节点列宽由节点个数决定：轨数不同、节点数不同，宽度就不同。
-        tracks = page.get("tracks") or []
-        n = max(len(tr.get("nodes") or []) for tr in tracks) or 1
-        lab_w = st.tl_label_w if any(tr.get("name") for tr in tracks) else 0.0
-        x0 = st.margin_x + lab_w
-        w = (st.slide_w - st.margin_x - x0) / n - 0.20
+        # 节点列宽由节点个数与轨名宽度决定：与 pages.timeline_metrics 同源。
+        from .pages import timeline_metrics
+        tracks, _, _, _, _, w = timeline_metrics(page, st)
         for tr in tracks:
             for nd in tr.get("nodes") or []:
                 add(f"{nd.get('year') or ''} 事件", nd.get("head"), w)

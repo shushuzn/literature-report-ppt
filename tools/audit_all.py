@@ -343,11 +343,20 @@ def check_column_fill(png, items):
     return bad
 
 
-def check_cover_rule(png):
-    """封面专用：分隔线上下留白应相等"""
+def check_cover_rule(png, items=None):
+    """封面专用：分隔线上下留白应相等。
+
+    封面带主视觉（picture）时先把图片区域涂白再量——图片里的深色像素
+    会被当成文字/线条，打乱带分组。只看版式画出来的线与文字。
+    """
     im = Image.open(png).convert("L")
-    a = np.asarray(im, dtype=np.uint8)
+    a = np.asarray(im, dtype=np.uint8).copy()
     scale = im.width / SLIDE_W_IN
+    for k, x, y, w, h, _ in (items or []):
+        if k == "picture":
+            x0, x1 = max(0, int(x * scale)), min(im.width, int((x + w) * scale))
+            y0, y1 = max(0, int(y * scale)), min(im.height, int((y + h) * scale))
+            a[y0:y1, x0:x1] = 255
     dark = a < 170
     rows = np.where(dark.any(axis=1))[0]
     if rows.size == 0:
@@ -456,7 +465,7 @@ def main():
             findings += [("栏内填充", m) for m in check_column_fill(png, items)]
             findings += [("卡片间距", m) for m in check_card_gaps(items)]
             if si == 1:
-                findings += [("封面分隔线", m) for m in check_cover_rule(png)]
+                findings += [("封面分隔线", m) for m in check_cover_rule(png, items)]
             else:
                 findings += [("段间距", m) for m in check_gaps(png, items)]
 

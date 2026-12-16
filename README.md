@@ -28,7 +28,12 @@ python tools/intake.py --calc --pages 5 --minutes 5 --body-pt 14
 `SKILL.md` 是给 AI 看的操作流程，不是给人看的说明——人看本文件。
 
 Linux / 无 PowerPoint 的机器上，预览图用 `tools/export_preview.py`（LibreOffice + pdftoppm）导出，
-再用 `tools/audit_all.py` 审计；有 PowerPoint 时 `tools/verify.py` 会自动走完这一步。
+再用 `tools/audit_all.py` 审计；`tools/verify.py` 会自动挑可用的一条路（PowerPoint 或 LibreOffice）。
+
+**美术主题可切换。** `style.preset` 选 `mono / ocean / teal / forest / burgundy / indigo`，
+或 `style.accent` 给校色，深浅色阶、对比度由算法派生；封面支持 `art:` 右栏主视觉与 `kicker` 眉标。
+`projects/_template/figs/` 的示例配图来自 Pexels（授权与作者见该目录 `CREDITS.md`），
+真正做汇报时换成论文原文抽图。
 
 现有项目：
 

@@ -68,11 +68,25 @@ def export_preview(pptx):
              os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
                           "System32", "WindowsPowerShell", "v1.0", "powershell.exe")]
     exe = next((c for c in cands if c and os.path.exists(c)), None)
-    if not exe:
-        print("未找到 PowerShell，导不出预览图。")
-        return False
     path = os.path.join(ROOT, pptx)
     out = os.path.join(os.path.dirname(path), "preview")
+    if not exe:
+        # 非 Windows / 无 PowerPoint：退回 LibreOffice 渲染（pptx → pdf → png）。
+        # 以前这里直接判失败，Linux 上明明装了 LibreOffice 也跑不了第 9 步。
+        if not (shutil.which("soffice") or shutil.which("libreoffice")):
+            print("未找到 PowerShell 或 LibreOffice，导不出预览图。")
+            return False
+        r = subprocess.run(
+            [PY, os.path.join(ROOT, "tools", "export_preview.py"), path, out],
+            cwd=ROOT, capture_output=True, text=True,
+            encoding="utf-8", errors="replace")
+        text = ((r.stdout or "") + (r.stderr or "")).strip()
+        if r.returncode != 0:
+            print("预览导出失败：")
+            print(text[-500:] or "（无输出）")
+            return False
+        print(text.splitlines()[-1] if text else "预览已导出")
+        return True
     r = subprocess.run(
         [exe, "-NoProfile", "-ExecutionPolicy", "Bypass",
          "-File", os.path.join(ROOT, "tools", "export_preview.ps1"),

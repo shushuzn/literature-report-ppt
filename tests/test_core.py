@@ -18,9 +18,9 @@ from fact_check import _number, numbers_in  # noqa: E402
 from pptkit.compliance import check  # noqa: E402
 from pptkit.engine import Deck  # noqa: E402
 from pptkit.flow import page_texts  # noqa: E402
-from pptkit.metrics import block_h  # noqa: E402
+from pptkit.metrics import block_h, wrap_lines, last_line_ratio  # noqa: E402
 from pptkit.pages import page_min_pt, page_style, PAGES  # noqa: E402
-from pptkit.style import Style  # noqa: E402
+from pptkit.style import Style, contrast, readable, RGBColor  # noqa: E402
 from pptkit.template import resolve_pages  # noqa: E402
 
 
@@ -42,6 +42,51 @@ class TestMetrics(unittest.TestCase):
         # 以前这里引用了不存在的 LINE_H，调用即 NameError。
         h = block_h("中文" * 10, 20, 3.0)
         self.assertGreater(h, 0.3)
+
+    def test_latin_breaks_at_word_boundary(self):
+        # 1.5in 宽时一行放得下 alpha beta，放不下再加 gamma；gamma 不能被拆开
+        lines = wrap_lines("alpha beta gamma", 20, 1.5)
+        self.assertEqual([ln.strip() for ln in lines], ["alpha beta", "gamma"])
+
+    def test_kinsoku_no_closing_punct_at_line_start(self):
+        lines = wrap_lines("一二三四五，六", 20, 1.15)
+        self.assertGreater(len(lines), 1)
+        for ln in lines:
+            self.assertFalse(ln.lstrip().startswith("，"), lines)
+
+    def test_last_line_ratio(self):
+        # 单行 1.0；末行只剩一个字时占比明显小于 1
+        self.assertEqual(last_line_ratio("短句", 20, 3.0), 1.0)
+        long_text = "一二三四五六七八九十" * 2 + "一"   # 21 字，一行 10 字 → 末行 1 字
+        self.assertLess(last_line_ratio(long_text, 20, 2.9), 0.2)
+
+
+class TestTheme(unittest.TestCase):
+    def test_preset_gives_readable_accent(self):
+        for name in ("ocean", "teal", "forest", "burgundy", "indigo"):
+            st = Style.from_preset(name)
+            self.assertGreaterEqual(contrast(st.accent_ink, st.paper), 4.5, name)
+            self.assertIsNotNone(st.accent)
+            # 卡片底必须足够浅，不干扰正文对比
+            self.assertGreater(contrast(st.ink, st.card_fill), 7.0, name)
+
+    def test_mono_default_stays_monochrome(self):
+        st = Style()
+        self.assertIsNone(st.accent)
+        self.assertEqual(st.accent_color, st.ink)
+
+    def test_config_accent_overrides_preset(self):
+        st = Style.from_config({"preset": "ocean", "accent": "#112233"})
+        self.assertEqual(str(st.accent), "112233")
+
+    def test_unknown_preset_raises(self):
+        with self.assertRaises(ValueError):
+            Style.from_config({"preset": "no-such-theme"})
+
+    def test_readable_adjusts_low_contrast(self):
+        light = RGBColor(0xBB, 0xDD, 0xDD)
+        fixed = readable(light, RGBColor(0xFF, 0xFF, 0xFF), 4.5)
+        self.assertGreaterEqual(contrast(fixed, RGBColor(0xFF, 0xFF, 0xFF)), 4.5)
 
 
 class TestPageOverrides(unittest.TestCase):
