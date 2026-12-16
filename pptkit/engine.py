@@ -68,6 +68,7 @@ class Deck:
         self.audit = []      # (页码, 字号, 文本) —— 供合规自检
         self.warnings = []   # 版面放不下等告警
         self.auto_pt_log = []  # (页码, 选定字号, 试探区间) —— 自适应字号的决策记录
+        self.images = []     # {path, w, h, page} —— 实际摆放尺寸，供清晰度核算
 
     def check_fit(self, y0, y1, heights, min_gap, tag):
         """检查一组内容能否放进 [y0, y1]。放不下则记录告警。
@@ -359,12 +360,14 @@ class Deck:
 
     def image(self, path, x, y, w, h):
         """在 (x, y) 处放置尺寸恰为 w x h 的图片（调用方保证比例正确）"""
+        self.images.append({"path": str(path), "w": w, "h": h, "page": self.page})
         return self.slide.shapes.add_picture(
             path, Inches(x), Inches(y), Inches(w), Inches(h))
 
     def image_cover(self, path, x, y, w, h):
         """把图片按「铺满裁切」放进 w x h：不变形，多出的部分从两侧裁掉。"""
         iw, ih = Image.open(path).size
+        self.images.append({"path": str(path), "w": w, "h": h, "page": self.page})
         pic = self.slide.shapes.add_picture(
             path, Inches(x), Inches(y), Inches(w), Inches(h))
         img_r, box_r = iw / ih, w / h

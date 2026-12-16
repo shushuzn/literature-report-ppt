@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 from fact_check import _number, numbers_in  # noqa: E402
 from pptkit.compliance import check  # noqa: E402
 from pptkit.engine import Deck  # noqa: E402
+from pptkit import figures  # noqa: E402
 from pptkit.flow import page_texts  # noqa: E402
 from pptkit.metrics import block_h, wrap_lines, last_line_ratio  # noqa: E402
 from pptkit.pages import page_min_pt, page_style, PAGES  # noqa: E402
@@ -176,6 +177,119 @@ class TestExportNotes(unittest.TestCase):
             with open(out, encoding="utf-8") as f:
                 text = f.read()
             self.assertIn("约 100 字 / 30 秒", text)
+
+
+class TestFigureProvenance(unittest.TestCase):
+    """配图必须来自原文：占位被拦、改名也拦、原文图放行。"""
+
+    def _proj(self, d, pages, manifest=None, demo=False):
+        os.makedirs(os.path.join(d, "figs"), exist_ok=True)
+        cfg = {"base_dir": d, "deck": pages}
+        if demo:
+            cfg["demo"] = True
+        if manifest is not None:
+            with open(os.path.join(d, "figs", "sources.yaml"), "w",
+                      encoding="utf-8") as f:
+                yaml.safe_dump({"figures": manifest}, f, allow_unicode=True)
+        return cfg
+
+    def _img(self, d, name, seed=0):
+        from PIL import Image
+        path = os.path.join(d, "figs", name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        Image.new("RGB", (400, 300), (seed, 100, 150)).save(path)
+        return path
+
+    def test_paper_figure_passes(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._img(d, "fig3b.png", 1)
+            cfg = self._proj(d, [{"type": "image_cards", "image": "figs/fig3b.png"}],
+                             {"fig3b.png": {"source": "paper", "paper": "10.1/x",
+                                            "ref": "Fig. 3b", "page": 4}})
+            errors, warns, _ = figures.check(cfg, d)
+            self.assertEqual(errors, [])
+            self.assertEqual(warns, [])
+
+    def test_unregistered_is_blocked(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._img(d, "fig3b.png", 2)
+            cfg = self._proj(d, [{"type": "image_cards", "image": "figs/fig3b.png"}])
+            errors, _, _ = figures.check(cfg, d)
+            self.assertTrue(any("未登记来源" in m for _, _, m in errors))
+
+    def test_placeholder_dir_is_blocked(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "figs", "_placeholder"))
+            self._img(d, "_placeholder/fake.png", 3)
+            cfg = self._proj(
+                d, [{"type": "image_grid_cards",
+                     "images": [{"path": "figs/_placeholder/fake.png"}]}],
+                {"fake.png": {"source": "placeholder"}})
+            errors, _, _ = figures.check(cfg, d)
+            self.assertTrue(any("占位素材" in m for _, _, m in errors))
+
+    def test_renamed_placeholder_caught_by_hash(self):
+        """把模板里的图库照片改名成 fig9.png，也要拦。"""
+        src = os.path.join(ROOT, "projects", "_template", "figs",
+                           "_placeholder", "sample_wide.jpg")
+        if not os.path.exists(src):
+            self.skipTest("模板占位素材不在")
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "figs"))
+            import shutil
+            shutil.copyfile(src, os.path.join(d, "figs", "fig9.png"))
+            cfg = self._proj(d, [{"type": "image_cards", "image": "figs/fig9.png"}],
+                             {"fig9.png": {"source": "paper", "paper": "10.1/x",
+                                           "ref": "Fig. 9", "page": 6}})
+            errors, _, _ = figures.check(cfg, d)
+            self.assertTrue(any("占位素材" in m for _, _, m in errors))
+
+    def test_demo_allows_placeholder(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "figs", "_placeholder"))
+            self._img(d, "_placeholder/sample_a.png", 4)
+            cfg = self._proj(
+                d, [{"type": "image_cards", "image": "figs/_placeholder/sample_a.png"}],
+                {"sample_a.png": {"source": "placeholder"}}, demo=True)
+            errors, _, infos = figures.check(cfg, d)
+            self.assertEqual(errors, [])
+            self.assertTrue(any("不得交付" in m for _, _, m in infos))
+
+    def test_bad_ref_and_sha_mismatch(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._img(d, "fig3b.png", 5)
+            cfg = self._proj(d, [{"type": "image_cards", "image": "figs/fig3b.png"}],
+                             {"fig3b.png": {"source": "paper", "paper": "10.1/x",
+                                            "ref": "第三张图", "page": 4,
+                                            "sha256": "0" * 64}})
+            errors, _, _ = figures.check(cfg, d)
+            msgs = " ".join(m for _, _, m in errors)
+            self.assertIn("图号", msgs)
+            self.assertIn("sha256", msgs)
+
+    def test_missing_paper_is_warn_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._img(d, "fig2a.png", 6)
+            cfg = self._proj(d, [{"type": "image_cards", "image": "figs/fig2a.png"}],
+                             {"fig2a.png": {"source": "paper", "ref": "Figure 2a"}})
+            errors, warns, _ = figures.check(cfg, d)
+            self.assertEqual(errors, [])
+            self.assertTrue(any("paper" in m for _, _, m in warns))
+
+    def test_missing_file_is_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = self._proj(d, [{"type": "image_cards", "image": "figs/none.png"}],
+                             {"none.png": {"source": "paper", "ref": "Fig. 1"}})
+            errors, _, _ = figures.check(cfg, d)
+            self.assertTrue(any("不存在" in m for _, _, m in errors))
+
+    def test_low_ppi_flagged(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = self._img(d, "small.png", 7)          # 400×300
+            out = figures.ppi_findings([{"path": path, "w": 8.0, "h": 6.0, "page": 3}])
+            self.assertTrue(out[0]["error"])             # 400/8 = 50 ppi
+            out = figures.ppi_findings([{"path": path, "w": 2.0, "h": 1.5, "page": 3}])
+            self.assertFalse(out[0]["error"])            # 200 ppi 合格
 
 
 if __name__ == "__main__":

@@ -9,13 +9,14 @@
     2. 孤行预检        内容断行是否会产生孤儿字
     3. 综述门禁        时间轴在不在、跨度够不够、有没有串成研究论文口吻
     4. 讲稿时长        必讲不超限时，全文不超 限时×(1+冗余)
-    5. 事实核对        配置里的每个数字能否在原文找到出处
-    6. 生成 PPT        字号、版面溢出会在这一步报出
-    7. 导出预览图      逐页 PNG，版式审计的输入
-    8. 合规核对        页数 / 字体 / 字号 / 配图 / 必填项 / 每页字数
-    9. 版式审计        面板内文字是否垂直居中、末行是否孤字、卡内留白
+    5. 配图溯源        每张图是否从原文抽出、出处是否登记、有没有占位素材
+    6. 事实核对        配置里的每个数字能否在原文找到出处
+    7. 生成 PPT        字号、版面溢出、配图清晰度会在这一步报出
+    8. 导出预览图      逐页 PNG，版式审计的输入
+    9. 合规核对        页数 / 字体 / 字号 / 配图 / 必填项 / 每页字数
+   10. 版式审计        面板内文字是否垂直居中、末行是否孤字、卡内留白
 
-任一步失败即返回非零。第 7 步失败（无 PowerPoint）时第 9 步直接判失败，
+任一步失败即返回非零。第 8 步失败（无 PowerPoint）时第 10 步直接判失败，
 不拿旧图顶替——图比稿子旧，审的就是上一版版面。
 """
 import argparse
@@ -114,21 +115,23 @@ def verify_one(config, skip_audit):
     pages = len(resolve_pages(cfg))
 
     rc = 0
-    rc |= run("1/9 文风体检", ["tools/style_check.py", config])
-    rc |= run("2/9 孤行预检", ["tools/check_text.py", config])
-    rc |= run("3/9 综述门禁（研究论文型项目自动跳过）", ["tools/review_check.py", config])
-    rc |= run("4/9 讲稿时长（必讲 ≤ 限时，全文 ≤ 限时×(1+冗余)）", ["tools/note_budget.py", config])
-    rc |= run("5/9 事实核对（数值逐个回原文找）", ["tools/fact_check.py", config])
-    rc |= run("6/9 生成 PPT", ["tools/build.py", config])
+    rc |= run("1/10 文风体检", ["tools/style_check.py", config])
+    rc |= run("2/10 孤行预检", ["tools/check_text.py", config])
+    rc |= run("3/10 综述门禁（研究论文型项目自动跳过）", ["tools/review_check.py", config])
+    rc |= run("4/10 讲稿时长（必讲 ≤ 限时，全文 ≤ 限时×(1+冗余)）", ["tools/note_budget.py", config])
+    rc |= run("5/10 配图溯源（每张图必须来自原文，占位素材一票否决）",
+              ["tools/figure_check.py", config])
+    rc |= run("6/10 事实核对（数值逐个回原文找）", ["tools/fact_check.py", config])
+    rc |= run("7/10 生成 PPT", ["tools/build.py", config])
     print()
     print("#" * 74)
-    print("# 7/9 导出预览图（版式审计的输入，图必须比稿子新）")
+    print("# 8/10 导出预览图（版式审计的输入，图必须比稿子新）")
     print("#" * 74, flush=True)
     exported = export_preview(pptx)
-    rc |= run("8/9 合规核对", ["tools/check.py", pptx, "-c", config])
+    rc |= run("9/10 合规核对", ["tools/check.py", pptx, "-c", config])
     if not skip_audit:
         if exported:
-            rc |= run("9/9 版式验收（全页 × 九维度）",
+            rc |= run("10/10 版式验收（全页 × 九维度）",
                       ["tools/audit_all.py", pptx,
                        os.path.join(os.path.dirname(pptx), "preview"), config])
         else:

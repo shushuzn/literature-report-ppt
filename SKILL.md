@@ -1,6 +1,6 @@
 ---
 name: literature-report-ppt
-description: 用 YAML 配置驱动生成研究生「文献汇报 / 课题汇报」PPT，并跑九道量化门禁（文风、孤行、综述、讲稿时长、事实核对、生成自检、预览导出、合规、版式九维审计）验收。当用户要把一篇论文或一个课题做成汇报幻灯片（.pptx），要求字体字号画布版心可配、每页字数有上下限、讲稿控时长、数字必须能回到论文原文、版面能按渲染图量像素验收时使用；也用于修改已有汇报稿的页面、文案或版式。适用于文献精读汇报、组会汇报、开题/中期/答辩预演、综述汇报。
+description: 用 YAML 配置驱动生成研究生「文献汇报 / 课题汇报」PPT，并跑十道量化门禁（文风、孤行、综述、讲稿时长、配图溯源、事实核对、生成自检、预览导出、合规、版式九维审计）验收。当用户要把一篇论文或一个课题做成汇报幻灯片（.pptx），要求字体字号画布版心可配、每页字数有上下限、讲稿控时长、数字必须能回到论文原文、配图必须是从原文抽出的图（占位素材会被拦）、版面能按渲染图量像素验收时使用；也用于修改已有汇报稿的页面、文案或版式。适用于文献精读汇报、组会汇报、开题/中期/答辩预演、综述汇报。
 ---
 
 # 文献汇报PPT
@@ -12,7 +12,7 @@ description: 用 YAML 配置驱动生成研究生「文献汇报 / 课题汇报�
 ## 目录
 
 ```
-pptkit/                引擎：style / metrics / engine / pages / template / compliance
+pptkit/                引擎：style / metrics / engine / pages / template / figures / compliance
 tools/                 门禁与生成脚本；export_preview.py 为无 PowerPoint 时的预览导出
 projects/_template/    9 页可运行样例（新建项目从这里抄）
 docs/                  页面类型、文风、合规、完整使用说明、汇报要求原文
@@ -27,7 +27,7 @@ python3 -m pip install pymupdf               # 仅从 PDF 抽图时需要
 ```
 
 - 命令按 `python3` 写；Windows 上换成 `py`。
-- 有 Microsoft PowerPoint（Windows）：`tools/verify.py` 一条命令跑完全部九道门禁。
+- 有 Microsoft PowerPoint（Windows）：`tools/verify.py` 一条命令跑完全部十道门禁。
 - 只有 Linux/LibreOffice：预览用 `tools/export_preview.py`，审计照跑，但字体是替代字体（微软雅黑→Noto Sans CJK），断行可能与放映稿略有偏差，结论按「该渲染器下通过」看待。
 
 ## 第 0 步：先定六个数（不可跳过）
@@ -49,24 +49,48 @@ cp $R/projects/_template/content.yaml $R/projects/<项目>/content.yaml
 
 改两行：`out:`（生成路径，相对仓库根；也可用 `-o` 传绝对路径）、`base_dir:`（图片基准目录）。
 
-## 第 2 步：抽图
+## 第 2 步：抽图（配图只能用原文的图）
 
-图片清晰度：正文图宽 ≥ 1500 px，论文首页按 3 倍以上渲染。
+**规则只有一条：进幻灯片的每一张图都必须从论文原文抽出。** 图库照片、示意图、
+截图、旧版残留一律不许用；模板里的 Pexels 照片是占位，只在 `demo: true` 的示例
+项目里放行。这条不是建议，是第 5 道门禁——没登记、来源不是原文，`build.py`
+直接不生成。
 
-```python
-import pymupdf, os
-d = pymupdf.open("论文.pdf")
-outdir = "projects/<项目>/figs"; os.makedirs(outdir, exist_ok=True)
-d[0].get_pixmap(matrix=pymupdf.Matrix(3.2, 3.2)).save(f"{outdir}/page1.png")
-for pno in range(d.page_count):
-    for i, info in enumerate(d[pno].get_images(full=True)):
-        im = d.extract_image(info[0])
-        if im["width"] < 300 or im["height"] < 220:
-            continue
-        open(f"{outdir}/p{pno+1}_{i}.{im['ext']}", "wb").write(im["image"])
+原文放进 `projects/<项目>/_src/paper.pdf`，然后用脚本抽（自动写登记表）：
+
+```bash
+# 看这篇 PDF 有几页、每页几个文字块/内嵌图，定好裁哪块
+python3 tools/extract_figures.py projects/<项目>/content.yaml --inspect
+
+# 按 PDF 坐标裁（左上右下，单位 pt，原点在页面左上角），300dpi 导出并登记
+python3 tools/extract_figures.py projects/<项目>/content.yaml \
+    --page 4 --box 305,120,585,330 --ref "Fig. 3b" --name fig3b.png
+
+# 坐标拿不准：先整页导出，对着量
+python3 tools/extract_figures.py projects/<项目>/content.yaml --page 4 --whole
 ```
 
+命名按图号（`fig3b.png`、`fig2a.png`），一眼能对回原文。登记写进
+`figs/sources.yaml`：
+
+```yaml
+figures:
+  fig3b.png:
+    source: paper        # paper=原文图；placeholder=占位（仅 demo）
+    paper: 10.1038/s41586-024-07123-4
+    ref: Fig. 3b         # 原文图号，门禁会校验格式
+    page: 4              # PDF 页码，从 1 起
+    sha256: 9c1f...      # 脚本自动写，防图被替换
+```
+
+内嵌的矢量图/位图想直接取原图（不重采样），用 `pymupdf` 的 `extract_image`
+按 `get_images(full=True)` 逐个导出也可以，但**同样要在 `sources.yaml` 登记**，
+否则一样被拦。
+
 同时把全文导成 `projects/<项目>/_src/paper.txt`，事实核对要用它逐个查数字出处。
+
+图片清晰度：门禁按**实际摆放尺寸**折算 ppi，正文图 ≥ 150 ppi 才不告警
+（< 100 ppi 直接判不足）。300dpi 裁片按 10in 宽摆放约 200 ppi，够用。
 
 ## 第 3 步：填内容
 
@@ -98,7 +122,7 @@ for pno in range(d.page_count):
 ## 第 4 步：跑门禁
 
 ```bash
-# Linux / 无 PowerPoint：先 --skip-audit 跑前八道
+# Linux / 无 PowerPoint：先 --skip-audit 跑前九道
 cd $R && python3 tools/verify.py projects/<项目>/content.yaml --skip-audit
 
 # 导出预览图（图必须比 pptx 新，否则审计直接退出码 2）
@@ -108,9 +132,9 @@ python3 $R/tools/export_preview.py projects/<项目>/<成品>.pptx projects/<项
 python3 $R/tools/audit_all.py projects/<项目>/<成品>.pptx projects/<项目>/preview
 ```
 
-Windows + PowerPoint 下只需 `python3 tools/verify.py ...`，第九道会自动生成预览并审计。
+Windows + PowerPoint 下只需 `python3 tools/verify.py ...`，第十道会自动生成预览并审计。
 
-单跑某一关（定位问题用）：`style_check.py` `check_text.py` `review_check.py` `note_budget.py` `fact_check.py` `build.py` `check.py` `audit_gaps.py`，参数都是 `content.yaml` 或 `pptx`。
+单跑某一关（定位问题用）：`style_check.py` `check_text.py` `review_check.py` `note_budget.py` `figure_check.py` `fact_check.py` `build.py` `check.py` `audit_gaps.py`，参数都是 `content.yaml` 或 `pptx`。
 
 门禁读法：
 
@@ -119,6 +143,8 @@ Windows + PowerPoint 下只需 `python3 tools/verify.py ...`，第九道会自�
 | 文风体检命中 | 对偶转折、口号收尾、标题带逗号或冒号、用词密度超标 | 改句式架构，不是换词 |
 | 孤行（末行占比 < 0.18） | 断行后末行只剩一两个字 | 补字或改断行；预检偏乐观，0.18–0.22 要留余量 |
 | 讲稿超时 | 必讲 > 限时，或全文 > 限时×(1+冗余) | 把整段标〔可略〕，或压正文 |
+| 配图溯源失败 | 图未登记 / 来源不是原文 / 占了占位素材 / 图号不成文 / 图被替换 | 用 `extract_figures.py` 从原文裁，别找图库 |
+| 配图清晰度告警 | 按当前摆放尺寸折算 ppi 偏低 | 换更高 dpi 的裁片，或把图放小 |
 | 事实核对失败 | 某数字在 `_src/paper.txt` 找不到 | 改数，或写进 `_src/facts_allow.txt` 并注明来源 |
 | 每页字数低于下限 | 内容单薄 | 补内容，别调下限 |
 | 版式审计某维度 | 越界 / 重叠 / 图片死区 / 框内不居中 / 留白不足 / 段距极差 / 卡片间距 / 栏内填充 | 按提示的页号与数值调 `style` 或文案 |
@@ -138,7 +164,9 @@ python3 $R/tools/export_notes.py projects/<项目>/content.yaml --md   # 讲稿�
 3. **限时是最先该问的数。** 讲稿写完才发现超时，等于重写。
 4. **别让「写死」把内容压扁。** 卡片留白默认弹性（`cards_fit: true`），内容多时先收留白再收卡间距；版面参数只在 `style:` 段改，别改代码常量。
 5. **图注只能一行**（图注区固定 0.32 in），超一行会压到正文。
-6. **单图页左栏宽按图片比例反算**，引擎已处理；不要手写左栏宽，会挤窄右栏导致多一个换行。
+6. **配图不许拿图库照片凑。** 版式审计只查拉伸与死区，查不出「这图不是这篇论文的」；
+   占位素材改名也拦得住——门禁比对的是内容指纹，不是文件名。
+7. **单图页左栏宽按图片比例反算**，引擎已处理；不要手写左栏宽，会挤窄右栏导致多一个换行。
 
 ## 参考文件
 

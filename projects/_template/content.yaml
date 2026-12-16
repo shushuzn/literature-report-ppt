@@ -13,6 +13,11 @@
 out: projects/_template/示例_全部页面类型.pptx
 base_dir: projects/_template          # 图片路径相对此目录
 
+# 本文件是「页面类型示例」，只演示版式，配图用的是 figs/_placeholder/ 里的
+# 图库照片。demo: true 是唯一允许占位素材的地方；照抄成自己的项目时**删掉
+# 这一行**，换成从原文裁出的图（tools/extract_figures.py），否则 build 直接拦。
+demo: true
+
 # 标题模式：label = 任务名（文献汇报、综述提纲），thesis = 写判断（讲自己的工作）。
 # 本示例每页标题都是栏目名，故用 label；换成自己的研究时删掉这一行。
 title_mode: label
@@ -28,7 +33,7 @@ title_mode: label
 #   auto_pt_min: 16
 #   auto_pt_max: 20
 #
-# 本模板选了 teal 主题，配合 figs/cover_art.jpg 的封面主视觉。
+# 本模板选了 teal 主题，配合 figs/_placeholder/cover_art.jpg 的封面主视觉。
 style:
   preset: teal
 #
@@ -46,7 +51,7 @@ deck:
     title_en:
       - Eight page layouts, one engine
       - demo deck
-    art: figs/cover_art.jpg
+    art: figs/_placeholder/cover_art.jpg
     presenter: 示例姓名
     advisor: 示例导师
 
@@ -62,7 +67,7 @@ deck:
   # ---- 3. 左图 + 右字段（标签加粗，值与标签同行起排）----
   - type: fields_image
     title: 左图右字段（演示）
-    image: figs/sample_tall.jpg
+    image: figs/_placeholder/sample_tall.jpg
     caption: 示例配图 · 实验室制样（4:5）
     fields:
       - label: 论文题目
@@ -83,7 +88,7 @@ deck:
   # ---- 4. 左图 + 右卡片竖排（卡片高度由文案反推）----
   - type: image_cards
     title: 左图右卡（演示）
-    image: figs/sample_wide.jpg
+    image: figs/_placeholder/sample_wide.jpg
     caption: 示例配图 · 移液操作（16:9）
     cards:
       - name: 第一个组分
@@ -98,9 +103,9 @@ deck:
   - type: image_grid_cards
     title: 上图下卡（演示）
     images:
-      - path: figs/sample_wide.jpg
+      - path: figs/_placeholder/sample_wide.jpg
         caption: 图一 · 移液操作
-      - path: figs/sample_wide2.jpg
+      - path: figs/_placeholder/sample_wide2.jpg
         caption: 图二 · 显色与器皿
     items:
       - name: 力学性能

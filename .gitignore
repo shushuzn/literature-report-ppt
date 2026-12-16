@@ -2,6 +2,7 @@
 汇报材料/preview/
 汇报材料/preview3/
 projects/*/preview/
+projects/*/figs/_pages/       # 整页渲染（量坐标用，不是配图）
 projects/*/材料/preview/
 
 # ---- PDF 抽取的中间产物（原文 Markdown / 逐页渲染图，可重新生成）----

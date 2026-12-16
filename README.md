@@ -32,8 +32,12 @@ Linux / 无 PowerPoint 的机器上，预览图用 `tools/export_preview.py`（L
 
 **美术主题可切换。** `style.preset` 选 `mono / ocean / teal / forest / burgundy / indigo`，
 或 `style.accent` 给校色，深浅色阶、对比度由算法派生；封面支持 `art:` 右栏主视觉与 `kicker` 眉标。
-`projects/_template/figs/` 的示例配图来自 Pexels（授权与作者见该目录 `CREDITS.md`），
-真正做汇报时换成论文原文抽图。
+
+**配图必须来自论文原文。** 每张进入幻灯片的图都要在 `figs/sources.yaml` 登记
+`source: paper`（或 `placeholder`）、`paper`、`ref`（图号）、`page`，并带上内容指纹。
+`tools/build.py` 生成前先查这一关：占位素材、没出处、来源不是原文，一律不出稿。
+模板里的 4 张 Pexels 照片放在 `projects/_template/figs/_placeholder/`，只在
+`demo: true` 的示例项目里放行，自己项目删掉 `demo` 就立刻被拦。
 
 现有项目：
 
@@ -57,19 +61,26 @@ pptkit/                引擎（与具体文献无关）
 ├── engine.py          Deck：文本 / 卡片 / 图片框 / 讲稿备注
 ├── pages.py           页面类型注册表（10 种版式，一页一个函数）
 ├── template.py        deck 配置解析与组装（兼容早期五段式配置）
-└── compliance.py      合规核对
+├── figures.py         配图溯源：占位判定、出处登记校验、清晰度折算
+├── flow.py            版式流式校验（与生成同源的宽度计算）
+├── compliance.py      合规核对
 
 projects/<项目>/
 ├── content.yaml       该项目的全部内容（页面序列 + 文字 + compliance）
+├── _src/paper.pdf     原文（抽图与事实核对的来源，不入库）
 ├── 核对记录.md        本地核对记录（不入库）
 └── figs/              自论文抽取的配图（不入库）
+    ├── sources.yaml   配图登记表：每张图的出处
+    └── _placeholder/  占位素材，仅 demo 示例可用
 
 tools/
-├── verify.py          全检入口：文风 → 孤行 → 综述 → 讲稿时长 → 事实 → 生成 → 预览 → 合规 → 版式
+├── verify.py          全检入口：文风 → 孤行 → 综述 → 讲稿时长 → 配图 → 事实 → 生成 → 预览 → 合规 → 版式
 ├── style_check.py     文风体检（AI 腔句式、空标题、用词密度）
 ├── check_text.py      孤行预检（按各页版式算宽度）
 ├── review_check.py    综述门禁（时间轴、年代跨度、单篇口吻）
 ├── intake.py          开工参数与字数预算：页数、时长、字号 → 每页写多少字
+├── figure_check.py    配图溯源门禁：逐张打印出处，占位与无出处直接拦
+├── extract_figures.py 从 _src/paper.pdf 按页裁图，并写进 figs/sources.yaml
 ├── fact_check.py      事实核对：配置里的数字逐个回原文找
 ├── note_budget.py     讲稿时长门禁（必讲 ≤ 限时，全文 ≤ 限时 × 语速 × (1+冗余)）
 ├── build.py           生成 PPT（含字号与版面溢出检查）
@@ -92,9 +103,15 @@ docs/
 ## 常用命令
 
 ```bash
-# 全检（推荐）：文风 → 孤行 → 综述 → 讲稿时长 → 事实 → 生成 → 预览 → 合规 → 版式
+# 全检（推荐）：文风 → 孤行 → 综述 → 讲稿时长 → 配图 → 事实 → 生成 → 预览 → 合规 → 版式
 python tools/verify.py projects/<项目>/content.yaml
 python tools/verify.py --all                                # 全部项目，末尾给汇总
+
+# 配图：从原文裁图（自动登记出处），或单独查一遍现有配图
+python tools/extract_figures.py projects/<项目>/content.yaml --inspect
+python tools/extract_figures.py projects/<项目>/content.yaml \
+    --page 4 --box 305,120,585,330 --ref "Fig. 3b" --name fig3b.png
+python tools/figure_check.py projects/<项目>/content.yaml
 
 # 讲稿：notes → 纯文本（每页字数与用时，语速取 compliance.chars_per_min）
 python tools/export_notes.py projects/<项目>/content.yaml
@@ -108,6 +125,7 @@ python tools/style_check.py projects/<项目>/content.yaml   # 文风体检
 python tools/check_text.py projects/<项目>/content.yaml    # 孤行预检
 python tools/review_check.py projects/<项目>/content.yaml  # 综述门禁
 python tools/note_budget.py projects/<项目>/content.yaml   # 讲稿时长
+python tools/figure_check.py projects/<项目>/content.yaml  # 配图溯源
 python tools/fact_check.py projects/<项目>/content.yaml    # 事实核对
 python tools/build.py      projects/<项目>/content.yaml    # 生成
 python tools/check.py <pptx> -c projects/<项目>/content.yaml
@@ -132,13 +150,20 @@ powershell -File tools/export_preview.ps1 -Ppt <pptx> -Out <preview目录>
 | 2 | 孤行预检 | `check_text.py` | 每段文字断行后末行占比是否过低 | 生成前 |
 | 3 | 综述门禁 | `review_check.py` | 时间轴在不在、跨度够不够、有无单篇口吻（无 `review:` 段则跳过） | 生成前 |
 | 4 | 讲稿时长 | `note_budget.py` | 必讲 ≤ 限时、全文 ≤ 限时 × (1+冗余) | 生成前 |
-| 5 | 事实核对 | `fact_check.py` | 配置里每个数字能否在原文找到 | 生成前 |
-| 6 | 生成自检 | `build.py` | 字号是否 ≥ 该页下限、内容是否放得下 | 生成时 |
-| 7 | 预览导出 | `export_preview.ps1` | 逐页 PNG，必须比 pptx 新 | 生成后 |
-| 8 | 合规核对 | `check.py` | 页数 / 字体 / 字号 / 配图 / 必填项 / 每页字数 | 生成后 |
-| 9 | 版式验收 | `audit_all.py` | 每页跑九个维度（见下表） | 生成后（需预览图） |
+| 5 | 配图溯源 | `figure_check.py` | 每张图是否登记、是否原文图、有无占位素材混入、图号是否成文 | 生成前 |
+| 6 | 事实核对 | `fact_check.py` | 配置里每个数字能否在原文找到 | 生成前 |
+| 7 | 生成自检 | `build.py` | 字号是否 ≥ 该页下限、内容是否放得下、配图清晰度（≥ 150 ppi） | 生成时 |
+| 8 | 预览导出 | `export_preview.ps1` | 逐页 PNG，必须比 pptx 新 | 生成后 |
+| 9 | 合规核对 | `check.py` | 页数 / 字体 / 字号 / 配图 / 必填项 / 每页字数 | 生成后 |
+| 10 | 版式验收 | `audit_all.py` | 每页跑九个维度（见下表） | 生成后（需预览图） |
 
-第 7 道由 `verify.py` 自动调用。单独跑 `audit_all.py` 时会先核对图的时间戳：
+第 5 道是这一版新加的，理由：版式审计能查图片「拉没拉伸、留没留死区」，
+查不出「这张图是不是这篇论文的」。规则只有一条——**进幻灯片的图必须从原文
+抽出**，并在 `figs/sources.yaml` 写清 `paper`、`ref`（图号）、`page`。占位
+素材（图库照片、示意图、旧版残留）在正式稿一律拦；`demo: true` 的示例项目
+放行但会打印「不得交付」。改名复制也拦得住：门禁同时比对内容指纹。
+
+第 8 道由 `verify.py` 自动调用。单独跑 `audit_all.py` 时会先核对图的时间戳：
 图比稿子旧、或某页缺图，直接退出码 2，不出「全部通过」——拿旧图审计，
 量的是上一版版面，比不审更糟。
 

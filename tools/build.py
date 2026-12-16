@@ -16,6 +16,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from pptkit import build_deck, resolve_pages, Style   # noqa: E402
+from pptkit import figures as figcheck                # noqa: E402
 
 from _console import setup_console  # noqa: E402
 
@@ -43,6 +44,20 @@ def main():
             print(f"  P{i:<2} {p.get('type', '?'):<16} "
                   f"{p.get('title') or p.get('title_cn') or ''}")
         return 0
+
+    # 配图溯源：占位素材、无出处、来源不是原文，一律不给生成。
+    # 放在 build_deck 之前——版面能修，用错图是原则问题。
+    errors, warns, infos = figcheck.check(cfg, base, pages)
+    if errors:
+        print("配图溯源未通过，未生成：")
+        for page_no, rel, msg in errors:
+            print(f"    P{page_no:<2} {rel}  {msg}")
+        print("\n规则：幻灯片里的图必须从原文抽出，并在 figs/sources.yaml 登记图号与页码；"
+              "占位素材只能出现在 demo: true 的示例项目里。")
+        return 2
+    demo_ph = [i for i in infos if "占位" in i[2]]
+    if demo_ph:
+        print(f"注意：本稿使用 {len(demo_ph)} 张占位素材（demo 示例），不得交付。")
 
     deck = build_deck(cfg, base)
     deck.save(out)
@@ -72,6 +87,16 @@ def main():
         print("版面告警：")
         for w in deck.warnings:
             print("   ", w)
+
+    # 清晰度：按实际摆放尺寸折算 ppi，低清图在投影上会糊成一片
+    blur = [f for f in figcheck.ppi_findings(deck.images) if f["warn"] or f["error"]]
+    if blur:
+        print()
+        print("配图清晰度：")
+        for f in blur:
+            lvl = "不够" if f["error"] else "偏低"
+            print(f"    P{f['page']} {os.path.basename(f['path'])} "
+                  f"按当前尺寸只有 {f['ppi']:.0f} ppi（{lvl}，建议 ≥ {figcheck.PPI_WARN:.0f}）")
 
     return 1 if (bad or deck.warnings) else 0
 

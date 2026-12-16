@@ -1,0 +1,36 @@
+# 配图登记表：每张进入幻灯片的图都要在这里写清出处。
+#
+# source: paper      从原文（_src/paper.pdf）裁出，必须写 paper 与 ref
+#         placeholder 占位素材，只有 demo: true 的示例项目可用，不得交付
+# ref:    原文图号（Fig. 3b / 图 3 / Scheme 2 / Extended Data Fig. 5）
+# page:   PDF 页码，从 1 起
+# sha256: 内容指纹（tools/extract_figures.py 自动写），防止图被悄悄换掉
+#
+# 本模板是 demo 示例，四条都是占位。照抄成自己的项目时，这四条要全部换成
+# 从原文裁出的图：
+#
+#   python tools/extract_figures.py projects/<项目>/content.yaml --inspect
+#   python tools/extract_figures.py projects/<项目>/content.yaml \
+#       --page 4 --box 305,120,585,330 --ref "Fig. 3b" --name fig3b.png
+#
+# 一条真实的原文图登记长这样：
+#
+#   fig3b.png:
+#     source: paper
+#     paper: 10.1038/s41586-024-07123-4
+#     ref: Fig. 3b
+#     page: 4
+#     sha256: 9c1f...（脚本自动填）
+figures:
+  cover_art.jpg:
+    source: placeholder
+    note: Pexels 27459464（Landiva Weber），仅示例
+  sample_tall.jpg:
+    source: placeholder
+    note: Pexels 3825414（RF._.studio），仅示例
+  sample_wide.jpg:
+    source: placeholder
+    note: Pexels 3735709（RF._.studio），仅示例
+  sample_wide2.jpg:
+    source: placeholder
+    note: Pexels 3825573（R F），仅示例
