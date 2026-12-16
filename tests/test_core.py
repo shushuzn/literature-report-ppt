@@ -307,3 +307,42 @@ class TestFigureProvenance(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAuditGrouping(unittest.TestCase):
+    """版式审计的分栏口径：同一列里图片框按宽高比居中，宽度比卡片窄，
+    只有水平中线相同；按左边界分组会把右列拆成两栏，误报大片空白。"""
+
+    def _png(self, blocks):
+        from PIL import Image, ImageDraw
+        im = Image.new("L", (1600, 900), 255)
+        d = ImageDraw.Draw(im)
+        s = 1600 / 13.333
+        for x0, y0, x1, y1 in blocks:
+            d.rectangle([x0 * s, y0 * s, x1 * s, y1 * s], fill=30)
+        f = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
+        f.close()
+        im.save(f.name)
+        self.addCleanup(os.unlink, f.name)
+        return f.name
+
+    def test_column_fill_groups_by_center_not_left_edge(self):
+        from audit_all import check_column_fill
+        png = self._png([(0.5, 1.2, 6.3, 6.8), (7.0, 1.2, 12.5, 6.8)])
+        items = [
+            ("panel", 0.42, 1.10, 6.15, 2.20, None),   # 左图框
+            ("panel", 0.42, 4.02, 6.15, 3.00, None),   # 左卡片
+            ("panel", 6.93, 1.10, 5.83, 2.30, None),   # 右图框（更窄，居中）
+            ("panel", 6.77, 4.02, 6.15, 3.00, None),   # 右卡片
+        ]
+        self.assertEqual(check_column_fill(png, items), [])
+
+    def test_card_gaps_skips_picture_frame(self):
+        from audit_all import check_card_gaps
+        items = [
+            ("panel", 0.42, 1.10, 6.15, 2.20, None),   # 图片外框，不是卡片
+            ("picture", 0.48, 1.16, 6.03, 2.08, None),
+            ("panel", 0.42, 4.02, 6.15, 1.43, None),
+            ("panel", 0.42, 5.65, 6.15, 1.43, None),
+        ]
+        self.assertEqual(check_card_gaps(items), [])

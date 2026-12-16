@@ -274,9 +274,14 @@ def check_card_gaps(items):
 
     与 check_gaps 分工：那一项管文本框内部，本项管卡片之间。
     """
+    pics = [(x, y, w, h) for k, x, y, w, h, sh in items if k == "picture"]
     cols = defaultdict(list)
     for k, x, y, w, h, sh in items:
         if k == "panel" and w >= 1.0 and h >= 0.35:
+            # 图片外框不是卡片：它和同列卡片不是一类节点，两者之间的
+            # 距离是「图↔卡片」的栏间距，不能拿来和卡片间距比均匀。
+            if any(contains((x, y, w, h), pc) for pc in pics):
+                continue
             cols[round(x, 1)].append((y, y + h))
     bad = []
     for x, spans in cols.items():
@@ -297,6 +302,12 @@ def check_column_fill(png, items):
     只比较顶端一致的栏——它们是并列关系（如左图右文）。
     顶端不同的栏属于纵向堆叠（如 P4 上排图片、下排表格），
     各自结束在不同高度是正常的，不能互相比较。
+
+    栏按**水平中线**聚类，不按左边界：同一列里图片框按自身宽高比
+    居中、卡片却占满整列宽，两者左边界和宽度都不同，只有中线相同。
+    此前按左边界取整分组，左列（图与卡片恰好同 x）被并成一栏，右列
+    被拆成「图」和「卡片」两组，右列图片被拿去和左列整栏比底端，
+    报出 3in 的假空白。
     """
     im = Image.open(png).convert("L")
     a = np.asarray(im, dtype=np.uint8)
@@ -305,25 +316,26 @@ def check_column_fill(png, items):
     cols = defaultdict(list)
     for k, x, y, w, h, sh in items:
         if k in ("panel", "text"):        # 图片在框内，由框代表
-            cols[round(x, 1)].append((y, y + h, w))
+            cols[round(x + w / 2.0, 1)].append((y, y + h, x, x + w))
     if len(cols) < 2:
         return []
 
     # 量各栏的内容底端
     bottoms, tops = {}, {}
-    for x, spans in cols.items():
+    for cx, spans in cols.items():
         top = min(s[0] for s in spans)
         bottom = max(s[1] for s in spans)
-        widest = max(s[2] for s in spans)
+        left = min(s[2] for s in spans)
+        right = max(s[3] for s in spans)
         if bottom < BODY_TOP + 1.0:        # 页眉区，跳过
             continue
         band = a[int(top * scale):int(bottom * scale),
-                 int(x * scale):int((x + widest) * scale)]
+                 int(left * scale):int(right * scale)]
         rows = np.where((band < 170).any(axis=1))[0]
         if rows.size == 0:
             continue
-        bottoms[x] = (rows[-1] + int(top * scale)) / scale
-        tops[x] = top
+        bottoms[cx] = (rows[-1] + int(top * scale)) / scale
+        tops[cx] = top
 
     # 按顶端归组：只有同一横排的栏才互相比较
     bands = defaultdict(list)
@@ -338,7 +350,7 @@ def check_column_fill(png, items):
         lowest = max(vals.values())
         for x, ink in vals.items():
             if lowest - ink > BLANK_MAX:
-                bad.append(f"x≈{x:.2f} 栏内容止于 {ink:.2f}in，"
+                bad.append(f"栏中心 x≈{x:.2f} 内容止于 {ink:.2f}in，"
                            f"同排另一栏到 {lowest:.2f}in，差 {lowest - ink:.2f}in")
     return bad
 
