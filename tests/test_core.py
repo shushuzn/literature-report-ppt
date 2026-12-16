@@ -276,6 +276,19 @@ class TestFigureProvenance(unittest.TestCase):
             self.assertEqual(errors, [])
             self.assertTrue(any("paper" in m for _, _, m in warns))
 
+    def test_first_page_screenshot_ref_accepted(self):
+        """汇报要求常让「截图论文首页」：ref 写 首页 应放行。"""
+        with tempfile.TemporaryDirectory() as d:
+            self._img(d, "first_page.png", 8)
+            cfg = self._proj(d, [{"type": "fields_image",
+                                  "image": "figs/first_page.png"}],
+                             {"first_page.png": {"source": "paper",
+                                                 "paper": "10.1038/x",
+                                                 "ref": "首页", "page": 1}})
+            errors, warns, _ = figures.check(cfg, d)
+            self.assertEqual(errors, [])
+            self.assertEqual(warns, [])
+
     def test_missing_file_is_error(self):
         with tempfile.TemporaryDirectory() as d:
             cfg = self._proj(d, [{"type": "image_cards", "image": "figs/none.png"}],

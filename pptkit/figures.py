@@ -34,10 +34,12 @@ MANIFEST_NAME = "sources.yaml"
 PLACEHOLDER_DIR = "_placeholder"
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# 图号：Fig. 3b / Figure 3 / 图 3 / Scheme 2 / Extended Data Fig. 5
+# 图号：Fig. 3b / Figure 3 / 图 3 / Scheme 2 / Extended Data Fig. 5。
+# 原文首页截图是另一种合法来源（汇报要求里常直接要求「截图论文首页」），
+# 登记时 ref 写「首页」或「原文首页」，仍然要登记 paper 与 sha256。
 REF_RE = re.compile(
-    r"^\s*(fig(?:ure)?\.?|图|scheme|table|extended\s+data\s+fig\.?|附图)\s*"
-    r"[0-9０-９]+", re.I)
+    r"^\s*(?:(fig(?:ure)?\.?|图|scheme|table|extended\s+data\s+fig\.?|附图)\s*"
+    r"[0-9０-９]+|(?:原文)?首页(?:截图)?\s*$)", re.I)
 
 # 文件名里的占位痕迹。只放不会出现在正式图号命名里的词——
 # 论文图应当按 `fig3b.png` 这类图号命名，`sample_*` 一律视为占位。
@@ -177,7 +179,8 @@ def check(cfg, base, pages=None):
             errors.append((page_no, rel, "缺图号（ref），如 Fig. 3b"))
         elif not REF_RE.match(ref):
             errors.append((page_no, rel,
-                           f"图号 {ref!r} 不像原文图号，写成 Fig. 3b / 图 3 / Scheme 2"))
+                           f"图号 {ref!r} 不像原文图号，写成 Fig. 3b / 图 3 / Scheme 2；"
+                           f"原文首页截图写「首页」"))
         if not str(entry.get("paper") or "").strip():
             warns.append((page_no, rel, "未写论文标识（paper，建议写 DOI 或论文文件名）"))
         want = str(entry.get("sha256") or "").strip().lower()
