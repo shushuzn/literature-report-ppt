@@ -305,6 +305,92 @@ class TestFigureProvenance(unittest.TestCase):
             self.assertFalse(out[0]["error"])            # 200 ppi 合格
 
 
+class TestFigureRefs(unittest.TestCase):
+    """文字里点到的图号，必须是本页（或指明页）真摆出来的图。"""
+
+    def _proj(self, d, pages, manifest):
+        os.makedirs(os.path.join(d, "figs"), exist_ok=True)
+        with open(os.path.join(d, "figs", "sources.yaml"), "w",
+                  encoding="utf-8") as f:
+            yaml.safe_dump({"figures": manifest}, f, allow_unicode=True)
+        return {"base_dir": d, "deck": pages}
+
+    def test_same_page_ref_passes(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = self._proj(
+                d,
+                [{"type": "image_cards", "image": "figs/fig3c.png",
+                  "caption": "Fig. 3c | 承重",
+                  "cards": [{"name": "承重", "desc": "如图 3c，可承重 51.60 kg"}]}],
+                {"fig3c.png": {"source": "paper", "paper": "10.1/x",
+                               "ref": "Fig. 3c", "page": 4}})
+            self.assertEqual(figures.check_refs(cfg, d), [])
+
+    def test_ref_to_unplaced_panel_is_caught(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = self._proj(
+                d,
+                [{"type": "image_cards", "image": "figs/fig3c.png",
+                  "caption": "Fig. 3c | 承重",
+                  "cards": [{"name": "堵漏", "desc": "演示堵住泄漏（Fig. 3d），可应急使用"}]}],
+                {"fig3c.png": {"source": "paper", "paper": "10.1/x",
+                               "ref": "Fig. 3c", "page": 4}})
+            errs = figures.check_refs(cfg, d)
+            self.assertEqual(len(errs), 1)
+            self.assertIn("Fig. 3d", errs[0][2])
+
+    def test_panel_subset_of_placed_ref_passes(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = self._proj(
+                d,
+                [{"type": "image_grid_cards",
+                  "images": [{"path": "figs/fig4de.png", "caption": "Fig. 4d,e | 温度依赖"}],
+                  "items": [{"name": "x", "body": "如图 4e，储能模量平稳"}]}],
+                {"fig4de.png": {"source": "paper", "paper": "10.1/x",
+                                "ref": "Fig. 4d,e", "page": 5}})
+            self.assertEqual(figures.check_refs(cfg, d), [])
+
+    def test_cross_page_qualifier(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = self._proj(
+                d,
+                [{"type": "image_cards", "image": "figs/fig4de.png",
+                  "caption": "Fig. 4d,e | 温度依赖", "cards": []},
+                 {"type": "image_cards", "image": "figs/fig4c.png",
+                  "caption": "Fig. 4c | 液氮承重",
+                  "cards": [{"name": "a", "desc": "前页图 4e 的流变也显示模量平稳"},
+                            {"name": "b", "desc": "回到图 4c 本体"}]}],
+                {"fig4de.png": {"source": "paper", "paper": "10.1/x",
+                                "ref": "Fig. 4d,e", "page": 5},
+                 "fig4c.png": {"source": "paper", "paper": "10.1/x",
+                               "ref": "Fig. 4c", "page": 5}})
+            self.assertEqual(figures.check_refs(cfg, d), [])
+
+    def test_unqualified_ref_to_other_page_is_caught(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = self._proj(
+                d,
+                [{"type": "image_cards", "image": "figs/fig3c.png",
+                  "caption": "Fig. 3c | 承重",
+                  "cards": [{"name": "a", "desc": "正对应图 1 里的行星探测场景"}]}],
+                {"fig3c.png": {"source": "paper", "paper": "10.1/x",
+                               "ref": "Fig. 3c", "page": 4}})
+            errs = figures.check_refs(cfg, d)
+            self.assertEqual(len(errs), 1)
+            self.assertIn("图 1", errs[0][2])
+
+    def test_notes_are_not_scanned(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = self._proj(
+                d,
+                [{"type": "image_cards", "image": "figs/fig3c.png",
+                  "caption": "Fig. 3c | 承重",
+                  "notes": "这里引用 Fig. 9 属于讲稿，不算版面文字"}],
+                {"fig3c.png": {"source": "paper", "paper": "10.1/x",
+                               "ref": "Fig. 3c", "page": 4}})
+            self.assertEqual(figures.check_refs(cfg, d), [])
+
+
 if __name__ == "__main__":
     unittest.main()
 

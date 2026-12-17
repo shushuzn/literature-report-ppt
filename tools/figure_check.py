@@ -58,6 +58,7 @@ def main():
         print(f"  P{page_no:<2} {field:<9} {rel:<34} {src:<11} {ref:<16} {px}")
 
     errors, warns, infos = figcheck.check(cfg, base, pages)
+    ref_errors = figcheck.check_refs(cfg, base, pages)
     for page_no, rel, msg in infos:
         if page_no:
             print(f"  说明 P{page_no} {rel}：{msg}")
@@ -66,12 +67,19 @@ def main():
         print("\n告警：")
         for page_no, rel, msg in warns:
             print(f"  P{page_no:<2} {rel}  {msg}")
-    if errors:
-        print("\n错误：")
-        for page_no, rel, msg in errors:
-            print(f"  P{page_no:<2} {rel}  {msg}")
-        print("\n每张图都要能从原文回到出处：在 figs/sources.yaml 写明 source/paper/ref，"
-              "图从 paper.pdf 抽，别从图库找。")
+    if errors or ref_errors:
+        if errors:
+            print("\n错误：")
+            for page_no, rel, msg in errors:
+                print(f"  P{page_no:<2} {rel}  {msg}")
+            print("\n每张图都要能从原文回到出处：在 figs/sources.yaml 写明 source/paper/ref，"
+                  "图从 paper.pdf 抽，别从图库找。")
+        if ref_errors:
+            print("\n图号引用对不上：")
+            for page_no, snippet, msg in ref_errors:
+                print(f"  P{page_no:<2} …{snippet}…\n       {msg}")
+            print("\n文字里点到的图号必须是本页真放出来的那张图；"
+                  "要引用别的页，写明「第 N 页图 X」或「前页图 X」。")
         return 2
     if warns:
         return 1

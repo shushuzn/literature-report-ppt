@@ -221,3 +221,116 @@ def ppi_findings(uses):
             "warn": PPI_ERROR <= ppi < PPI_WARN,
         })
     return out
+
+
+# ---------------------------------------------------------------------------
+# 图号引用一致：幻灯片文字里点到的图号，必须是这一页真的摆出来的那张图
+# ---------------------------------------------------------------------------
+# 版式与溯源只管「图填得对不对」，管不了「字里写的图号有没有那张图」。
+# 最常见的事故是文案写「演示堵住泄漏的有机溶剂（Fig. 3d）」，可那一页只有
+# Fig. 3c——听众抬头找不到 3d。规则：文字里出现「图 N」或「Fig. N」时，
+# 本页必须有对应的图；要提前后页的图，写明「前页图 4e」或「第 3 页图 1」。
+
+_MENTION_CN = re.compile(r"图\s*([0-9０-９]+)\s*([A-Za-z](?:\s*[,，、\-–~]\s*[A-Za-z])*)?")
+_MENTION_EN = re.compile(r"fig(?:ure)?\.?\s*([0-9０-９]+)\s*([a-z](?:\s*[,，、\-–~]\s*[a-z])*)?", re.I)
+_QUAL_PAGE = re.compile(r"第\s*([0-9０-９]+)\s*页\s*$")
+_QUAL_PREV = re.compile(r"(?:上一?|前一?|上|前)\s*(?:页|张)\s*$")
+_QUAL_NEXT = re.compile(r"(?:下一?|后一?|下|后)\s*(?:页|张)\s*$")
+_SPAN_SPLIT = re.compile(r"\s*[,，、\-–~]\s*")
+_SKIP_KEYS = ("notes", "image", "art", "path", "type")
+
+
+def _to_int(s):
+    return int(s.translate(str.maketrans("０１２３４５６７８９", "0123456789")))
+
+
+def parse_ref(ref):
+    """把 'Fig. 3e,f' / '图 4' / 'Fig. 1' 解析成 (图号, 子图字母集合|None)。"""
+    ref = str(ref or "").strip()
+    m = _MENTION_CN.match(ref) or _MENTION_EN.match(ref)
+    if not m:
+        return None
+    num = _to_int(m.group(1))
+    raw = (m.group(2) or "").strip()
+    letters = frozenset(x.lower() for x in _SPAN_SPLIT.split(raw) if x) if raw else None
+    return num, letters
+
+
+def _page_strings(node, out):
+    """收集一页里会显示给听众的文字，跳过备注与图片路径。"""
+    if isinstance(node, str):
+        out.append(node)
+    elif isinstance(node, dict):
+        for k, v in node.items():
+            if k in _SKIP_KEYS:
+                continue
+            _page_strings(v, out)
+    elif isinstance(node, list):
+        for v in node:
+            _page_strings(v, out)
+
+
+def _mention_of(text, base_no):
+    out = []
+    for rx in (_MENTION_CN, _MENTION_EN):
+        for m in rx.finditer(text):
+            prefix = text[max(0, m.start() - 14):m.start()]
+            target = base_no
+            q = _QUAL_PAGE.search(prefix)
+            if q:
+                target = _to_int(q.group(1))
+            elif _QUAL_PREV.search(prefix):
+                target = base_no - 1
+            elif _QUAL_NEXT.search(prefix):
+                target = base_no + 1
+            num = _to_int(m.group(1))
+            raw = (m.group(2) or "").strip()
+            letters = frozenset(x.lower() for x in _SPAN_SPLIT.split(raw) if x) if raw else None
+            out.append((target, num, letters, m.group(0).strip(), m.start(), m.end()))
+    return out
+
+
+def check_refs(cfg, base=None, pages=None):
+    """文字里点到的图号，必须对得上本页（或指明页）实际摆放的图。
+
+    返回 [(页号, 片段, 说明)]，空列表为通过。
+    """
+    from .template import resolve_pages
+
+    pages = pages if pages is not None else resolve_pages(cfg)
+    manifest, _ = load_manifest(base) if base else ({}, "")
+
+    placed = {}
+    for page_no, _field, rel in collect_images(pages):
+        ent = manifest.get(os.path.basename(str(rel)), {})
+        parsed = parse_ref(ent.get("ref"))
+        if parsed:
+            placed.setdefault(page_no, []).append(parsed)
+
+    errors = []
+    for page_no, page in enumerate(pages, 1):
+        texts = []
+        _page_strings(page, texts)
+        for t in texts:
+            for target, num, letters, raw, st, en in _mention_of(t, page_no):
+                here = placed.get(target, [])
+                ok = False
+                for pnum, pletters in here:
+                    if pnum != num:
+                        continue
+                    if letters is None or pletters is None or letters <= pletters:
+                        ok = True
+                        break
+                if ok:
+                    continue
+                if here:
+                    have = "、".join(
+                        f"Fig. {n}" + ("" if ls is None else "".join(sorted(ls)))
+                        for n, ls in here)
+                    hint = f"该页放的是 {have}"
+                else:
+                    hint = "该页没有配图"
+                snippet = t[max(0, st - 8):min(len(t), en + 8)].replace("\n", " ")
+                errors.append((page_no, snippet,
+                               f"文字提到「{raw}」，但第 {target} 页没有这张图（{hint}）"))
+    return errors

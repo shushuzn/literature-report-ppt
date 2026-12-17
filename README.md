@@ -150,7 +150,7 @@ powershell -File tools/export_preview.ps1 -Ppt <pptx> -Out <preview目录>
 | 2 | 孤行预检 | `check_text.py` | 每段文字断行后末行占比是否过低 | 生成前 |
 | 3 | 综述门禁 | `review_check.py` | 时间轴在不在、跨度够不够、有无单篇口吻（无 `review:` 段则跳过） | 生成前 |
 | 4 | 讲稿时长 | `note_budget.py` | 必讲 ≤ 限时、全文 ≤ 限时 × (1+冗余) | 生成前 |
-| 5 | 配图溯源 | `figure_check.py` | 每张图是否登记、是否原文图、有无占位素材混入、图号是否成文 | 生成前 |
+| 5 | 配图溯源 | `figure_check.py` | 每张图是否登记、是否原文图、有无占位素材混入、图号是否成文、文字点的图号本页是否真有 | 生成前 |
 | 6 | 事实核对 | `fact_check.py` | 配置里每个数字能否在原文找到 | 生成前 |
 | 7 | 生成自检 | `build.py` | 字号是否 ≥ 该页下限、内容是否放得下、配图清晰度（≥ 150 ppi） | 生成时 |
 | 8 | 预览导出 | `export_preview.ps1` | 逐页 PNG，必须比 pptx 新 | 生成后 |

@@ -48,12 +48,19 @@ def main():
     # 配图溯源：占位素材、无出处、来源不是原文，一律不给生成。
     # 放在 build_deck 之前——版面能修，用错图是原则问题。
     errors, warns, infos = figcheck.check(cfg, base, pages)
-    if errors:
-        print("配图溯源未通过，未生成：")
+    ref_errors = figcheck.check_refs(cfg, base, pages)
+    if errors or ref_errors:
+        print("配图未通过，未生成：")
         for page_no, rel, msg in errors:
             print(f"    P{page_no:<2} {rel}  {msg}")
-        print("\n规则：幻灯片里的图必须从原文抽出，并在 figs/sources.yaml 登记图号与页码；"
-              "占位素材只能出现在 demo: true 的示例项目里。")
+        for page_no, snippet, msg in ref_errors:
+            print(f"    P{page_no:<2} 文字「{snippet}」  {msg}")
+        if errors:
+            print("\n规则：幻灯片里的图必须从原文抽出，并在 figs/sources.yaml 登记图号与页码；"
+                  "占位素材只能出现在 demo: true 的示例项目里。")
+        if ref_errors:
+            print("\n规则：文字里点到的图号必须真摆在这一页；引用别的页写明「第 N 页图 X」"
+                  "或「前页图 X」。")
         return 2
     demo_ph = [i for i in infos if "占位" in i[2]]
     if demo_ph:
