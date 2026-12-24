@@ -211,10 +211,12 @@ def cover(deck: Deck, page: dict, base: str):
         lead.append(f"汇报人：{page['presenter']}")
     if page.get("advisor"):
         lead.append(f"指导老师：{page['advisor']}")
-    # roles：并列的署名组，如 [[PPT 制作, PPT 审核], [资料收集, 资料审核]]。
-    # 每行内部首列右对齐、其余列左对齐，整行以文字区中线居中；只有一项的行
-    # 直接居中，不会因为落在「左列」而偏到一边。长署名按估算行数加高，
-    # 不靠固定行高硬塞。
+    # roles：并列的署名组，如 [[PPT 制作：张三, PPT 审核：李四], ...]。
+    # 无配图（整页居中）的封面：每行首列右对齐、其余左对齐，整行以文字区
+    # 中线居中；只有一项的行直接居中，不会偏到「左列」。
+    # 右侧有配图（整页左对齐）的封面：每行并成一条左对齐的署名行，与汇报人、
+    # meta 共用同一条左基准线——居中块夹在左对齐文字里会显得错位。
+    # 长署名按估算行数加高，不靠固定行高硬塞。
     roles = [[str(c).strip() for c in row if str(c).strip()]
              for row in (page.get("roles") or [])]
     roles = [r for r in roles if r]
@@ -224,12 +226,25 @@ def cover(deck: Deck, page: dict, base: str):
     # （比如 16pt）文本框就比字矮，字溢出框外，分隔线上下的留白就不对称了。
     LINE_INFO = st.lh_cover + 0.10   # 封面信息行距：正文行距搬到封面偏挤，多给一口气
     GUTTER = 0.36                    # 并列署名之间的固定中缝
-    ncol = max((len(r) for r in roles), default=0)
-    col_w = min(2.9, (w - GUTTER * (ncol - 1)) / ncol) if ncol else 0.0
-    role_heights = []
-    for row in roles:
-        n = max(est_lines(cell, st.cover_pt, col_w, st.line_safety) for cell in row)
-        role_heights.append(max(st.lh_cover, n * st.lh_cover))
+    LEFT_ROLES = align == PP_ALIGN.LEFT
+    if LEFT_ROLES:
+        # 左对齐封面：署名按固定列宽排成栅格，各列起点相同，名字才能上下对齐；
+        # 不能简单用空格把一行拼成字符串——首列文字长短不一时第二列就会错位。
+        ncol = max((len(r) for r in roles), default=0)
+        col_w = min(2.6, (w - GUTTER * (ncol - 1)) / ncol) if ncol else 0.0
+        role_rows = roles
+        role_heights = []
+        for row in roles:
+            n = max(est_lines(cell, st.cover_pt, col_w, st.line_safety) for cell in row)
+            role_heights.append(max(st.lh_cover, n * st.lh_cover))
+    else:
+        role_rows = roles
+        ncol = max((len(r) for r in roles), default=0)
+        col_w = min(2.9, (w - GUTTER * (ncol - 1)) / ncol) if ncol else 0.0
+        role_heights = []
+        for row in roles:
+            n = max(est_lines(cell, st.cover_pt, col_w, st.line_safety) for cell in row)
+            role_heights.append(max(st.lh_cover, n * st.lh_cover))
 
     total = TITLE_H
     if kicker:
@@ -276,8 +291,13 @@ def cover(deck: Deck, page: dict, base: str):
         y += LINE_INFO
 
     center_x = x + w / 2
-    for row, rh in zip(roles, role_heights):
-        if len(row) == 1:
+    for row, rh in zip(role_rows, role_heights):
+        if LEFT_ROLES:
+            for j, cell in enumerate(row):
+                deck.text(x + j * (col_w + GUTTER), y, col_w, rh,
+                          [(cell, st.cover_pt, False, st.ink)],
+                          align=PP_ALIGN.LEFT)
+        elif len(row) == 1:
             deck.text(center_x - col_w / 2, y, col_w, rh,
                       [(row[0], st.cover_pt, False, st.ink)],
                       align=PP_ALIGN.CENTER)
